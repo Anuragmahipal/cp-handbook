@@ -471,3 +471,24 @@ def _export_graph(vault_root: Path, graph: KnowledgeGraph) -> None:
     tool) can inspect graph structure without rebuilding it itself.
     """
     atomic_write(vault_root / _GRAPH_EXPORT_RELATIVE_PATH, graph.export_json())
+
+
+def load_current_graph(vault_root: Path) -> KnowledgeGraph:
+    """Rebuild the *current* :class:`KnowledgeGraph` for ``vault_root``,
+    read-only -- no Codeforces call, no new materialization, no write.
+
+    Combines the same two sources ``run_sync``/``run_rebuild`` already
+    combine into ``site_items`` above (every known ``Problem`` plus
+    every previously materialized Algorithm/Pattern/Mistake/Contest),
+    just without re-running :class:`~handbook.materialize.engine.
+    MaterializationEngine` -- a read-only caller (the ``canvas`` CLI
+    command; a future dev server) must never have the side effect of
+    materializing new items into the vault just from looking at it.
+    Rebuilding this is cheap enough (see
+    ``docs/ARCHITECTURE_NOTES_MATERIALIZATION.md``'s performance notes)
+    that there's no separate cache to keep in sync here.
+    """
+    state = SyncState(vault_root)
+    materialize_state = MaterializeState(vault_root)
+    items = list(state.known_items()) + list(materialize_state.known_items())
+    return GraphBuilder(items).build()

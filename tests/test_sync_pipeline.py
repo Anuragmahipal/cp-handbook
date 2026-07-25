@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from handbook.materialize.state import MaterializeState
 from handbook.sync.codeforces import CodeforcesClient
-from handbook.sync.pipeline import run_sync
+from handbook.sync.pipeline import load_current_graph, run_sync
 from handbook.sync.state import SyncState
 
 
@@ -156,6 +157,66 @@ def test_graph_json_is_exported_to_vault(vault_root: Path, cf_submission_payload
     assert graph_path.exists()
     data = json.loads(graph_path.read_text())
     assert "nodes" in data and "edges" in data
+
+
+def test_load_current_graph_reflects_fully_materialized_state(
+    vault_root: Path, cf_submission_payload
+):
+    """``report.graph_node_count`` is computed *before* materialization
+    runs (see ``run_sync``), so it still counts a shadow Algorithm node
+    for the CF tag. ``load_current_graph`` is called after the fact --
+    it should see the Problem, the *materialized* Algorithm, and the
+    materialized Contest (every default submission belongs to one), all
+    real nodes, none left as shadows."""
+    client = _client([cf_submission_payload(id=1)])
+    run_sync("someone", vault_root=vault_root, client=client)
+
+    graph = load_current_graph(vault_root)
+
+    assert len(graph) == 3  # Problem + materialized Algorithm + materialized Contest
+    assert all(not node.is_shadow for node in graph.nodes())
+
+
+def test_load_current_graph_includes_materialized_items(
+    vault_root: Path, cf_submission_payload
+):
+    """Unlike ``GraphBuilder(SyncState(...).known_items())`` on its own,
+    ``load_current_graph`` also pulls in previously materialized
+    Algorithm/Pattern/Mistake/Contest items -- so a tag that was still
+    a shadow node right after sync resolves to a real node once
+    materialization has run."""
+    client = _client([cf_submission_payload(id=1, tags=("dp",))])
+    run_sync("someone", vault_root=vault_root, client=client)
+
+    graph = load_current_graph(vault_root)
+
+    node = graph.get("Dynamic Programming")
+    assert node is not None
+    assert node.is_shadow is False
+    assert node.kind == "algorithm"
+
+
+def test_load_current_graph_is_read_only(vault_root: Path, cf_submission_payload):
+    """Calling load_current_graph() must never itself materialize new
+    items -- it's meant for read-only callers (the canvas CLI command;
+    a future dev server) that should never mutate the vault just by
+    looking at it."""
+    client = _client([cf_submission_payload(id=1, tags=("dp",))])
+    run_sync("someone", vault_root=vault_root, client=client)
+    before = len(MaterializeState(vault_root).known_slugs())
+
+    load_current_graph(vault_root)
+    load_current_graph(vault_root)
+
+    after = len(MaterializeState(vault_root).known_slugs())
+    assert after == before
+
+
+def test_load_current_graph_on_a_fresh_vault_is_empty(vault_root: Path):
+    graph = load_current_graph(vault_root)
+
+    assert len(graph) == 0
+    assert len(graph.edges()) == 0
 
 
 def test_duplicate_report_flags_genuine_near_duplicate_titles(

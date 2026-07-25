@@ -204,6 +204,136 @@ def test_status_after_sync_reflects_known_problems(
     assert exit_code == 0
 
 
+# -- canvas -------------------------------------------------------------
+
+
+def test_canvas_before_init_fails_with_clear_message(tmp_path: Path):
+    config_path = tmp_path / "settings.toml"
+
+    exit_code = main(["canvas"], config_path=config_path)
+
+    assert exit_code == 1
+
+
+def test_canvas_writes_html_to_the_vault_by_default(
+    tmp_path: Path, cf_submission_payload
+):
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+    client = _client([cf_submission_payload(id=1)])
+    main(["sync"], config_path=config_path, client=client)
+
+    exit_code = main(["canvas"], config_path=config_path)
+
+    assert exit_code == 0
+    canvas_path = vault_path / ".handbook" / "canvas" / "canvas.html"
+    assert canvas_path.exists()
+    html = canvas_path.read_text(encoding="utf-8")
+    assert "cytoscape" in html
+    assert "Sample Problem" in html
+
+
+def test_canvas_respects_output_option(tmp_path: Path, cf_submission_payload):
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    output_dir = tmp_path / "somewhere-else"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+    client = _client([cf_submission_payload(id=1)])
+    main(["sync"], config_path=config_path, client=client)
+
+    exit_code = main(
+        ["canvas", "--output", str(output_dir)], config_path=config_path
+    )
+
+    assert exit_code == 0
+    assert (output_dir / "canvas.html").exists()
+    assert not (vault_path / ".handbook" / "canvas").exists()
+
+
+def test_canvas_works_before_any_sync_has_run(tmp_path: Path):
+    """A freshly-initialized (never synced) vault has an empty graph --
+    canvas should still render something openable, not crash."""
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+
+    exit_code = main(["canvas"], config_path=config_path)
+
+    assert exit_code == 0
+    assert (vault_path / ".handbook" / "canvas" / "canvas.html").exists()
+
+
+def test_canvas_serve_before_init_fails_without_starting_a_server(
+    tmp_path: Path, monkeypatch
+):
+    calls = []
+    monkeypatch.setattr(
+        "handbook.sync.cli.run_server", lambda *a, **kw: calls.append((a, kw))
+    )
+    config_path = tmp_path / "settings.toml"
+
+    exit_code = main(["canvas", "--serve"], config_path=config_path)
+
+    assert exit_code == 1
+    assert calls == []
+
+
+def test_canvas_serve_delegates_to_run_server_with_the_vault_and_port(
+    tmp_path: Path, monkeypatch
+):
+    """Stubs out ``run_server`` itself -- the real server is already
+    covered end-to-end in ``test_canvas_server.py``; this test only
+    confirms the CLI wires ``--port``/the vault path through correctly,
+    without actually blocking on ``serve_forever()``."""
+    calls = []
+    monkeypatch.setattr(
+        "handbook.sync.cli.run_server",
+        lambda vault_root, *, port: calls.append((vault_root, port)),
+    )
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+
+    exit_code = main(
+        ["canvas", "--serve", "--port", "9999"], config_path=config_path
+    )
+
+    assert exit_code == 0
+    assert calls == [(vault_path, 9999)]
+
+
+def test_canvas_serve_reports_a_taken_port_without_a_traceback(
+    tmp_path: Path, monkeypatch
+):
+    def _boom(*_args, **_kwargs):
+        raise OSError("Address already in use")
+
+    monkeypatch.setattr("handbook.sync.cli.run_server", _boom)
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+
+    exit_code = main(["canvas", "--serve"], config_path=config_path)
+
+    assert exit_code == 1
+
+
 # -- parser -----------------------------------------------------------------
 
 

@@ -15,13 +15,21 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
+from handbook.canvas import run_server
+from handbook.renderers.canvas_renderer import CanvasRenderer
 from handbook.sync.codeforces import (
     CodeforcesAPIError,
     CodeforcesClient,
     CodeforcesTransportError,
 )
 from handbook.sync.config import SyncConfig
-from handbook.sync.pipeline import RebuildReport, SyncReport, run_rebuild, run_sync
+from handbook.sync.pipeline import (
+    RebuildReport,
+    SyncReport,
+    load_current_graph,
+    run_rebuild,
+    run_sync,
+)
 from handbook.sync.state import SyncState
 from handbook.utils.filesystem import ensure_directory
 
@@ -64,6 +72,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("status", help="Show configuration and sync state.")
 
+    canvas_parser = subparsers.add_parser(
+        "canvas",
+        help="Render the current vault as an interactive HTML canvas.",
+    )
+    canvas_parser.add_argument(
+        "--output",
+        help=(
+            "Directory to write canvas.html into "
+            "(default: <vault>/.handbook/canvas)."
+        ),
+    )
+    canvas_parser.add_argument(
+        "--serve",
+        action="store_true",
+        help=(
+            "Serve the canvas over HTTP instead of writing a static file, "
+            "so dragging a node persists its position (Ctrl+C to stop)."
+        ),
+    )
+    canvas_parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="Port to serve on with --serve (default: 8765).",
+    )
+
     return parser
 
 
@@ -89,6 +123,8 @@ def main(
         return cmd_sync(args, config_path=config_path, client=client)
     if args.command == "status":
         return cmd_status(args, config_path=config_path)
+    if args.command == "canvas":
+        return cmd_canvas(args, config_path=config_path)
 
     parser.print_help()  # pragma: no cover - argparse `required=True` prevents this
     return 1
@@ -279,6 +315,71 @@ def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> 
         console.print(
             "\nRun [bold]cp-handbook sync[/bold] to fetch your accepted submissions."
         )
+    return 0
+
+
+def cmd_canvas(args: argparse.Namespace, *, config_path: Path | None = None) -> int:
+    """Render the vault's current knowledge graph as an HTML canvas.
+
+    Read-only: builds the graph from what's already known (see
+    ``handbook.sync.pipeline.load_current_graph``) and either writes it
+    out as a static file (default), or serves it over HTTP with
+    ``--serve`` so a dragged node's position actually persists via
+    ``handbook.canvas.CanvasLayoutStore``. No Codeforces call either
+    way -- see ``docs/ARCHITECTURE_NOTES_CANVAS.md``.
+    """
+    config = SyncConfig.load(config_path)
+    if not config.is_initialized:
+        console.print(
+            "[red]Not configured yet.[/red] Run [bold]cp-handbook init[/bold] first."
+        )
+        return 1
+
+    assert config.vault_path is not None
+
+    if args.serve:
+        return _serve_canvas(config.vault_path, port=args.port)
+
+    graph = load_current_graph(config.vault_path)
+
+    output_dir = (
+        Path(args.output).expanduser().resolve()
+        if args.output
+        else config.vault_path / ".handbook" / "canvas"
+    )
+    title = f"CP Handbook \u2014 Canvas ({config.handle})" if config.handle else None
+    result = (
+        CanvasRenderer().render(graph, title=title)
+        if title
+        else CanvasRenderer().render(graph)
+    )
+    path = result.write(output_dir, filename="canvas.html")
+
+    console.print(
+        f"Canvas rendered: [bold]{len(graph)}[/bold] node(s), "
+        f"[bold]{len(graph.edges())}[/bold] edge(s) -> {path}"
+    )
+    console.print(f"Open it in a browser: [bold]file://{path}[/bold]")
+    return 0
+
+
+def _serve_canvas(vault_path: Path, *, port: int) -> int:
+    """Run the embedded canvas server in the foreground until Ctrl+C.
+
+    Just delegates to ``handbook.canvas.run_server`` and translates the
+    ways it can end (interrupted, or the port's already taken) into CLI
+    output -- the CLI layer knows nothing about HTTP itself.
+    """
+    console.print(
+        f"Serving canvas at [bold]http://127.0.0.1:{port}[/bold] -- Ctrl+C to stop."
+    )
+    try:
+        run_server(vault_path, port=port)
+    except KeyboardInterrupt:
+        console.print("\nStopped.")
+    except OSError as error:
+        console.print(f"[red]Couldn't start the server:[/red] {error}")
+        return 1
     return 0
 
 
