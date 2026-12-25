@@ -486,14 +486,19 @@ def test_a_note_copied_from_another_one_does_not_merge_two_problems(
     }
 
 
-@pytest.mark.parametrize("title", ["Sum", "?!"])
+@pytest.mark.parametrize(
+    ("title", "item_id"),
+    [("Sum", "../../../../outside"), ("?!", "../../../outside")],
+    ids=["what a revision note is written from", "a page for a title of symbols"],
+)
 def test_an_id_that_looks_like_a_path_stays_in_the_vault(
-    vault_root: Path, sync, cf_submission_payload, title: str
+    vault_root: Path, sync, cf_submission_payload, title: str, item_id: str
 ):
+    """Both are called by the id, and both used to end up next to the vault."""
     note = _note(vault_root, "by hand.md")
     note.parent.mkdir(parents=True)
     note.write_text(
-        "---\nid: ../../../../../outside\n"
+        f"---\nid: {item_id}\n"
         "url: https://codeforces.com/contest/1000/problem/A\n---\nmine\n"
     )
 
