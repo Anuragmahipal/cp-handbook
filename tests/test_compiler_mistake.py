@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from handbook.graph import GraphBuilder
 from handbook.learning.compiler import KnowledgeCompiler
 from handbook.learning.enums import CalloutKind
@@ -29,6 +31,31 @@ def test_what_happened_falls_back_to_category_and_occurrences():
     text = result.page.sections[0].blocks[0].content.as_plain_text()
     assert "Off By One" in text
     assert "3 times" in text
+
+
+@pytest.mark.parametrize("occurrences, times", [(1, 2), (5, 5)])
+def test_a_mistake_is_counted_by_the_problems_it_was_made_in(
+    occurrences: int, times: int
+):
+    """The dashboard counted those, while the mistake's own page said "1 time"."""
+    mistake = Mistake(title="Overflow", occurrences=occurrences)
+    problems = [
+        Problem(
+            title=title,
+            platform=Platform.CODEFORCES,
+            contest="1",
+            index="A",
+            mistakes=["Overflow"],
+        )
+        for title in ("One", "Two")
+    ]
+    graph = GraphBuilder([mistake, *problems]).build()
+
+    page = KnowledgeCompiler(graph).compile(mistake).page
+
+    text = page.sections[0].blocks[0].content.as_plain_text()
+    assert text == f"Other, recorded {times} times."
+    assert page.metadata.summary == f"Other -- recorded {times}x."
 
 
 def test_what_happened_prefers_notes_when_present():

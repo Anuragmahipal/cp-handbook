@@ -6,10 +6,10 @@ Section plan:
 Section                 Source
 ======================  =======================================================
 What Happened           ``Mistake.notes`` (inherited free text), falling back
-                        to a templated sentence from ``category``/
-                        ``occurrences`` when ``notes`` is empty -- always
-                        present, since ``category`` and ``occurrences`` both
-                        have defaults (see ``handbook.models.mistake.Mistake``)
+                        to a templated sentence from ``category`` and how
+                        often it was made when ``notes`` is empty -- always
+                        present, since both are always known (see
+                        ``handbook.evolution.stats.times_made``)
 Root Cause              ``Mistake.cause``
 Prevention              ``Mistake.prevention``
 Notes                   ``KnowledgeItem.extra_notes``
@@ -31,7 +31,7 @@ section every ``Mistake`` is guaranteed to have, however sparse.
 
 from __future__ import annotations
 
-from handbook.evolution.stats import review_status
+from handbook.evolution.stats import review_status, times_made
 from handbook.learning.compiler.base import Compiler
 from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.helpers import (
@@ -62,10 +62,11 @@ class MistakeCompiler(Compiler[Mistake]):
     def compile(self, item: Mistake, context: CompilationContext) -> CompilationResult:
         warnings: list[str] = []
         specs = []
+        times = max(item.occurrences, times_made(item, context.graph))
 
         happened = typed_blocks(context, item, "block:what-happened", item.notes)
         if not happened:
-            fallback = _what_happened_text(item)
+            fallback = _what_happened_text(item, times)
             happened = (plain_text_block(item, "block:what-happened", fallback),)
             warnings.append("notes is empty; What Happened used a templated fallback.")
         happened_block = happened[0]
@@ -164,17 +165,18 @@ class MistakeCompiler(Compiler[Mistake]):
         if history is not None:
             sections.append(history)
 
-        metadata = base_metadata(item, source_kind=item.kind, summary=_summary(item))
+        summary = _summary(item, times)
+        metadata = base_metadata(item, source_kind=item.kind, summary=summary)
         page = build_page(item, metadata, sections)
         return CompilationResult(item=item, page=page, warnings=warnings)
 
 
-def _what_happened_text(item: Mistake) -> str:
-    plural = "time" if item.occurrences == 1 else "times"
-    return f"{item.category.value}, recorded {item.occurrences} {plural}."
+def _what_happened_text(item: Mistake, times: int) -> str:
+    plural = "time" if times == 1 else "times"
+    return f"{item.category.value}, recorded {times} {plural}."
 
 
-def _summary(item: Mistake) -> str:
+def _summary(item: Mistake, times: int) -> str:
     if item.cause.strip():
         return first_sentence(item.cause)
-    return f"{item.category.value} -- recorded {item.occurrences}x."
+    return f"{item.category.value} -- recorded {times}x."
