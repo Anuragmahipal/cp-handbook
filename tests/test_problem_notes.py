@@ -3,6 +3,7 @@ Codeforces, and how a note that already exists is found again."""
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -102,6 +103,64 @@ def test_solving_a_problem_at_last_updates_its_note_and_adds_a_revision_note(
     assert [s.item.title for s in report.imported] == ["Sample Problem"]
     assert (vault_root / "Revision Notes" / "sample-problem.md").exists()
     assert len(list((vault_root / "Problems").iterdir())) == 1
+
+
+@pytest.mark.parametrize("not_yet", [None, "TESTING"])
+def test_a_verdict_that_was_not_in_yet_is_picked_up_later(
+    vault_root: Path, sync, cf_submission_payload, not_yet: str | None
+):
+    """Same submission, same id: it was still being judged the first time."""
+    sync([cf_submission_payload(id=1, verdict=not_yet)])
+    assert "❌ Unsolved" in _note(vault_root).read_text()
+
+    report = sync([cf_submission_payload(id=1)])
+
+    assert "✅ Solved  ·  **Attempts:** 1" in _note(vault_root).read_text()
+    assert [s.item.title for s in report.imported] == ["Sample Problem"]
+    assert (report.newly_accepted, report.already_known) == (1, 0)
+    assert sync([cf_submission_payload(id=1)]).newly_accepted == 0
+
+
+def test_a_solution_that_fails_the_system_tests_is_not_solved_any_more(
+    vault_root: Path, sync, cf_submission_payload, type_into
+):
+    """During a round, "OK" only means the pretests."""
+    sync([cf_submission_payload(id=1)])
+    revision_note = "Revision Notes/sample-problem.md"
+    type_into(revision_note, "Describe the core idea in 1-2 lines.", "Sort first.")
+
+    report = sync([cf_submission_payload(id=1, verdict="WRONG_ANSWER")])
+
+    text = _note(vault_root).read_text()
+    assert "❌ Unsolved  ·  **Attempts:** 1" in text
+    assert "solved: false" in text
+    assert [p.title for p in report.updated] == ["Sample Problem"]
+    assert "Sort first." in (vault_root / revision_note).read_text()
+
+
+def test_a_state_that_only_knew_submission_ids_learns_the_rest(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """Early versions kept no more than the ids. That used to end in a
+    ``KeyError``, or in counting nothing but the newest attempts."""
+    submissions = [
+        cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=10**9),
+        cf_submission_payload(id=2, creation_time=10**9 + 60),
+    ]
+    sync(submissions)
+    path = vault_root / ".handbook" / "sync" / "state.json"
+    state = json.loads(path.read_text())
+    del state["submissions"]
+    for item in state["items"].values():
+        del item["submissions"]
+    path.write_text(json.dumps(state))
+    before = _note(vault_root).read_text()
+
+    report = sync(submissions)
+
+    assert len(SyncState(vault_root).all_submissions()) == 2
+    assert _note(vault_root).read_text() == before
+    assert (report.imported, report.newly_accepted) == ([], 0)
 
 
 def test_solving_it_again_does_not_change_how_it_was_first_solved(

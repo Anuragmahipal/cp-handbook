@@ -130,19 +130,23 @@ class EvolutionLog:
             for event in self.events_for(item_id)
             if isinstance(event, KnowledgeGrowth)
         ]
-        if not growths:
-            return 0
-        return max(growths, key=lambda event: event.when).new_total
+        return growths[-1].new_total if growths else 0
 
-    def latest_mastery_for(self, item_id: str) -> ReviewStatus:
-        """The most recently recorded mastery status for ``item_id``,
-        or :attr:`~handbook.learning.enums.ReviewStatus.NEW` if none
-        has ever been recorded."""
-        changes = [
+    def mastery_changes_for(self, item_id: str) -> list[MasteryChange]:
+        """Every change of ``item_id``'s mastery status, in the order they
+        were recorded."""
+        return [
             event
             for event in self.events_for(item_id)
             if isinstance(event, MasteryChange)
         ]
-        if not changes:
-            return ReviewStatus.NEW
-        return max(changes, key=lambda event: event.when).new_status
+
+    def latest_mastery_for(self, item_id: str) -> ReviewStatus:
+        """The most recently recorded mastery status for ``item_id``,
+        or :attr:`~handbook.learning.enums.ReviewStatus.NEW` if none
+        has ever been recorded.
+
+        Recorded last, not dated last: a status can go down again without
+        anything new having been solved."""
+        changes = self.mastery_changes_for(item_id)
+        return changes[-1].new_status if changes else ReviewStatus.NEW

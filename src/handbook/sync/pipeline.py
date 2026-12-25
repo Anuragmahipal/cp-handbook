@@ -92,15 +92,16 @@ def run_sync(
 ) -> SyncReport:
     """Run one full sync of ``handle``'s submissions into ``vault_root``.
 
-    Safe to call repeatedly: a submission id already recorded in this
-    vault's :class:`~handbook.sync.state.SyncState` is never
-    reprocessed, and a Codeforces problem that already has a Problem
-    note in this vault never gets a second one, even if the handle
-    solved it again (e.g. resubmitted in another language).
+    Safe to call repeatedly: a Codeforces problem that already has a
+    Problem note in this vault never gets a second one, even if the
+    handle solved it again (e.g. resubmitted in another language), and a
+    sync that brings nothing new changes no note.
 
     All submissions -- accepted or not -- are stored in the sync state
-    as historical records. Accepted submissions trigger Problem note
-    creation. Unsolved problems (submissions but no AC) also become
+    as historical records. One that's known already is stored again: it
+    may have been waiting for its verdict last time, or have lost it since,
+    to the system tests or to a hack. Accepted submissions trigger Problem
+    note creation. Unsolved problems (submissions but no AC) also become
     Problem items with ``solved=False``. What a contest is called comes
     from ``contest.list``, which is asked once per contest.
 
@@ -114,15 +115,14 @@ def run_sync(
 
     submissions = client.fetch_submissions(handle, count=count)
     new_accepted = [
-        s for s in submissions if s.accepted and not state.has_imported(s.id)
+        s for s in submissions if s.accepted and not state.has_accepted(s.id)
     ]
     unnamed = learn_contests(
         state, client, {s.contest_id for s in submissions if s.contest_id is not None}
     )
 
     for submission in submissions:
-        if not state.has_imported(submission.id):
-            state.store_submission(build_submission(submission))
+        state.store_submission(build_submission(submission))
     problems = ProblemNotes(handbook, state).sync(submissions)
     state.handle = handle
     state.save()  # the notes are written, so what they were written from has to be
@@ -197,7 +197,6 @@ def run_rebuild(
     handbook = Handbook(root=vault_root)
 
     problems = ProblemNotes(handbook, state).rebuild()
-    state.recount_imported()
     state.handle = handle
     state.save()
 

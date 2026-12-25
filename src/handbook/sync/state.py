@@ -82,6 +82,15 @@ class SyncState:
         """Has this exact Codeforces submission id already been processed?"""
         return submission_id in self._imported_submission_ids
 
+    def has_accepted(self, submission_id: int) -> bool:
+        """Was this submission accepted when it was last seen? One of which
+        nothing but the id was ever kept counts as accepted: back then, no
+        other ones were."""
+        record = self._submissions_by_id.get(submission_id)
+        if record is None:
+            return self.has_imported(submission_id)
+        return Submission.from_dict(record).accepted
+
     def mark_imported(self, submission_id: int) -> None:
         """Record that this submission id has been processed."""
         self._imported_submission_ids.add(submission_id)
@@ -174,16 +183,6 @@ class SyncState:
         """What Codeforces said about a contest, if it said anything."""
         raw = self._contests.get(contest_id)
         return Contest.model_validate(raw) if raw is not None else None
-
-    def recount_imported(self) -> None:
-        """Make the set of imported submission ids match the submissions
-        that are actually stored.
-
-        Used by ``--rebuild-history``. An id without a stored record (from
-        a version that only kept ids, or a damaged file) is forgotten, so
-        the next sync fetches that submission again.
-        """
-        self._imported_submission_ids = set(self._submissions_by_id)
 
     def problem_count(self) -> int:
         return len(self._items_by_problem_key)
