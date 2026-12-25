@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from handbook.utils.filesystem import atomic_write
+from handbook.utils.filesystem import atomic_write, read_json
 
 _INDEX_DIRNAME = ".handbook"
 _INDEX_FILENAME = "index.json"
@@ -43,9 +43,7 @@ class StorageIndex:
         self._load()
 
     def _load(self) -> None:
-        if not self._index_path.exists():
-            return
-        raw = json.loads(self._index_path.read_text(encoding="utf-8"))
+        raw = read_json(self._index_path)
         self._by_id = raw.get("records", {})
         self._by_path = raw.get("paths", {})
 

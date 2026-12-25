@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import random
 import re
+import shutil
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
@@ -19,6 +20,7 @@ from pathlib import Path
 import pytest
 from conftest import LEGACY_CONTESTS
 
+from handbook.exceptions import StorageError
 from handbook.sync.pipeline import run_rebuild, run_sync
 
 NO_LINK = "- None recorded yet."
@@ -253,6 +255,37 @@ def test_the_news_gets_into_the_same_notes(typed, vault_root: Path, sync, news):
     assert not (vault_root / "Contests" / "1520.md").exists()
 
 
+@pytest.mark.parametrize(
+    "file", ["sync/state.json", "index.json", "materialize/state.json"]
+)
+def test_damaged_bookkeeping_stops_a_run_and_can_simply_be_deleted(
+    typed, vault_root: Path, codeforces, submissions, news, file: str
+):
+    """Two computers and a merge conflict are all it takes."""
+
+    def _sync(root: Path, submissions: list[dict]):
+        run_sync("a", vault_root=root, client=codeforces(submissions, CONTESTS))
+
+    healthy = shutil.copytree(vault_root, vault_root.with_name("healthy"))
+    path = vault_root / ".handbook" / file
+    path.write_text(f"<<<<<<< HEAD\n{path.read_text('utf-8')}", "utf-8")
+    before = _notes(vault_root)
+
+    for run in (_sync, lambda root, _: run_rebuild("a", vault_root=root)):
+        with pytest.raises(StorageError, match=rf"{file} is damaged .*delete it"):
+            run(vault_root, news)
+    assert _notes(vault_root) == before
+
+    path.unlink()
+    for root in (vault_root, healthy):
+        _sync(root, submissions)
+        _sync(root, news)
+
+    assert _notes(vault_root).keys() == _notes(healthy).keys()
+    for note, lines in typed.items():
+        assert _still_there(vault_root, lines), note
+
+
 def test_everything_typed_is_in_the_notebook(typed, vault_root: Path, sync, news):
     sync(news, CONTESTS)
 
@@ -306,12 +339,13 @@ def test_scribbles_all_over_an_old_vault_survive_moving_over(
         lambda: sync(legacy_submissions, LEGACY_CONTESTS),
     ):
         step()
-        # Joining two notes about one contest may turn a line into a bullet.
+        # What was typed into a callout is outside of one once two notes about
+        # the same contest are joined.
         kept = {
-            line.strip("> -")
+            line.removeprefix("> ")
             for path in vault_root.glob("[A-Z]*/**/*.md")
             for line in path.read_text("utf-8").split("\n")
         }
         for path, lines in typed.items():
             for line in lines:
-                assert line.strip("> -") in kept, path.name
+                assert line.removeprefix("> ") in kept, path.name

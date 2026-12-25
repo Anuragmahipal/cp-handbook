@@ -19,7 +19,7 @@ from rich.table import Table
 from handbook import git
 from handbook.canvas import run_server
 from handbook.core.folders import knowledge_folders
-from handbook.exceptions import ConfigurationError, GitError
+from handbook.exceptions import GitError, HandbookError
 from handbook.models import Problem
 from handbook.renderers.canvas_renderer import CanvasRenderer
 from handbook.search import search
@@ -40,7 +40,9 @@ from handbook.sync.state import SyncState
 from handbook.sync.vault import load_vault
 from handbook.utils.filesystem import ensure_directory
 
-console = Console()
+console = Console(emoji=False)
+"""Rich reads ``[bold]`` as an instruction, so everything that isn't written
+in this module -- names, paths, messages -- is escaped before it's printed."""
 
 _LISTED_IN_COMMIT = 20
 """How many problems a commit message lists by name."""
@@ -75,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync_parser.add_argument(
         "--count",
-        type=int,
+        type=_one_or_more,
         default=10_000,
         help="Max submissions to fetch from Codeforces (default: 10000).",
     )
@@ -101,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_parser.add_argument(
         "--limit",
-        type=int,
+        type=_one_or_more,
         default=10,
         help="Show at most this many results (default: 10).",
     )
@@ -137,6 +139,13 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _one_or_more(text: str) -> int:
+    """The value of an option that says how many."""
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a number from 1 up")
+    return int(text)
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -154,7 +163,7 @@ def main(
     args = parser.parse_args(argv)
     try:
         return _run_command(args, config_path=config_path, client=client)
-    except ConfigurationError as error:
+    except HandbookError as error:
         console.print(f"[red]{escape(str(error))}[/red]")
         return 1
 
@@ -201,10 +210,10 @@ def cmd_init(args: argparse.Namespace, *, config_path: Path | None = None) -> in
     config.save()
 
     console.print(
-        f"[green]\u2713[/green] Configured handle [bold]{handle}[/bold] "
-        f"and vault at [bold]{vault_path}[/bold]."
+        f"[green]\u2713[/green] Configured handle [bold]{escape(handle)}[/bold] "
+        f"and vault at [bold]{escape(str(vault_path))}[/bold]."
     )
-    console.print(f"  Config written to {config.config_path}")
+    console.print(f"  Config written to {escape(str(config.config_path))}")
     failed = _start_repository(SyncConfig.load(config_path)) if args.git else 0
     console.print(
         "\nRun [bold]cp-handbook sync[/bold] to fetch your accepted submissions."
@@ -301,27 +310,28 @@ def cmd_sync(
 
     if args.rebuild_history:
         console.print(
-            f"[yellow]Rebuilding history for [bold]{handle}[/bold]...[/yellow]"
+            f"[yellow]Rebuilding history for [bold]{escape(handle)}[/bold]...[/yellow]"
         )
         try:
             report = run_rebuild(handle, vault_root=config.vault_path, client=cf_client)
         except Exception as exc:
-            console.print(f"[red]Rebuild failed:[/red] {exc}")
+            console.print(f"[red]Rebuild failed:[/red] {escape(str(exc))}")
             return 1
         _print_rebuild_report(report)
         _commit_vault(config, f"Rebuild the history of {handle}")
         return 0
 
-    console.print(f"Syncing [bold]{handle}[/bold] -> {config.vault_path} ...")
+    vault = escape(str(config.vault_path))
+    console.print(f"Syncing [bold]{escape(handle)}[/bold] -> {vault} ...")
     try:
         report = run_sync(
             handle, vault_root=config.vault_path, client=cf_client, count=args.count
         )
     except CodeforcesAPIError as exc:
-        console.print(f"[red]Codeforces API error:[/red] {exc}")
+        console.print(f"[red]Codeforces API error:[/red] {escape(str(exc))}")
         return 1
     except CodeforcesTransportError as exc:
-        console.print(f"[red]Network error:[/red] {exc}")
+        console.print(f"[red]Network error:[/red] {escape(str(exc))}")
         return 1
 
     _print_report(report)
@@ -344,7 +354,7 @@ def _print_report(report: SyncReport) -> None:
             table.add_row(
                 escape(synced.item.title),
                 str(synced.item.rating) if synced.item.rating is not None else "\u2014",
-                str(synced.note_paths.markdown_path),
+                escape(str(synced.note_paths.markdown_path)),
             )
         console.print(table)
     else:
@@ -360,9 +370,10 @@ def _print_report(report: SyncReport) -> None:
     _print_look_alikes(report)
 
     if report.notebook_pages:
+        folder = report.notebook_pages[0].html_path.parent.parent
         console.print(
             f"Compiled [bold]{len(report.notebook_pages)}[/bold] notebook "
-            f"page(s) into {report.notebook_pages[0].html_path.parent.parent}/"
+            f"page(s) into {escape(str(folder))}/"
         )
 
     if report.materialization is not None and report.materialization.created:
@@ -370,7 +381,7 @@ def _print_report(report: SyncReport) -> None:
             f"Materialized [bold]{len(report.materialization.created)}[/bold] "
             "new knowledge item(s): "
             + ", ".join(
-                f"{m.item.title} ({m.item.KIND})"
+                f"{escape(m.item.title)} ({m.item.KIND})"
                 for m in report.materialization.created
             )
         )
@@ -380,7 +391,7 @@ def _print_report(report: SyncReport) -> None:
     if report.notebook_site is not None and report.notebook_site.pages:
         console.print(
             f"Notebook site: [bold]{len(report.notebook_site.pages)}[/bold] page(s), "
-            f"dashboard at {report.notebook_site.dashboard_path}"
+            f"dashboard at {escape(str(report.notebook_site.dashboard_path))}"
         )
 
     if report.evolution is not None and not report.evolution.is_empty:
@@ -488,7 +499,7 @@ def cmd_search(args: argparse.Namespace, *, config_path: Path | None = None) -> 
                 f"  {label}{escape(hit.snippet)}", highlight=False, soft_wrap=True
             )
     if not hits:
-        console.print(f"Nothing found for {escape(query)!r}.")
+        console.print(f"Nothing found for {escape(repr(query))}.")
     elif len(hits) > args.limit:
         console.print("\nThere are more. Use --limit or --kind, or add a word.")
     return 0
@@ -498,11 +509,11 @@ def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> 
     config = SyncConfig.load(config_path)
 
     table = Table(title="cp-handbook status", show_header=False)
-    table.add_row("Settings", str(config.config_path))
-    table.add_row("Handle", config.handle or "[red]not set[/red]")
-    table.add_row(
-        "Vault", str(config.vault_path) if config.vault_path else "[red]not set[/red]"
-    )
+    not_set = "[red]not set[/red]"
+    vault = escape(str(config.vault_path)) if config.vault_path else not_set
+    table.add_row("Settings", escape(str(config.config_path)))
+    table.add_row("Handle", escape(config.handle) if config.handle else not_set)
+    table.add_row("Vault", vault)
 
     if not config.is_initialized:
         console.print(table)
@@ -578,7 +589,7 @@ def cmd_canvas(args: argparse.Namespace, *, config_path: Path | None = None) -> 
 
     console.print(
         f"Canvas rendered: [bold]{len(graph)}[/bold] node(s), "
-        f"[bold]{len(graph.edges())}[/bold] edge(s) -> {path}"
+        f"[bold]{len(graph.edges())}[/bold] edge(s) -> {escape(str(path))}"
     )
     console.print(f"Open it in a browser: [bold]{path.resolve().as_uri()}[/bold]")
     return 0
@@ -599,7 +610,7 @@ def _serve_canvas(vault_path: Path, *, port: int) -> int:
     except KeyboardInterrupt:
         console.print("\nStopped.")
     except OSError as error:
-        console.print(f"[red]Couldn't start the server:[/red] {error}")
+        console.print(f"[red]Couldn't start the server:[/red] {escape(str(error))}")
         return 1
     return 0
 

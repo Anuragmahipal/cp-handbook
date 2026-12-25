@@ -388,6 +388,16 @@ def test_missing_subcommand_exits_nonzero_via_argparse():
     assert excinfo.value.code != 0
 
 
+@pytest.mark.parametrize("option", [["search", "x", "--limit"], ["sync", "--count"]])
+@pytest.mark.parametrize("number", ["0", "-3", "ten"])
+def test_asking_for_none_or_fewer_is_refused(option: list[str], number: str, capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main([*option, number])
+
+    assert excinfo.value.code == 2
+    assert "isn't a number from 1 up" in capsys.readouterr().err
+
+
 def test_problems_that_look_alike_are_named(
     tmp_path: Path, cf_submission_payload, capsys, monkeypatch
 ):
@@ -451,3 +461,50 @@ def test_the_link_to_the_canvas_works_with_a_space_in_the_path(
     assert canvas.exists()
     assert canvas.as_uri() in capsys.readouterr().out
     assert " " not in canvas.as_uri()
+
+
+def test_nothing_typed_is_taken_for_markup(
+    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+):
+    """Rich reads `[red]` and `:bug:` as instructions, and stops at a `[/b]`
+    that closes nothing -- after the sync is done, but with a traceback."""
+    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
+    config_path, vault = tmp_path / "settings.toml", tmp_path / "[cp] vault"
+    init = ["init", "--handle", "tourist", "--vault", str(vault)]
+    main(init, config_path=config_path)
+    title = "a[/b] and a[i] :notes:"
+    client = _client([cf_submission_payload(id=1, name=title)])
+    main(["sync"], config_path=config_path, client=client)
+    note = vault / "Problems" / "a-b-and-a-i-notes.md"
+    text = note.read_text(encoding="utf-8")
+    text = text.replace("- None yet -- nice.", "- read x[/y] :bug:")
+    note.write_text(text, encoding="utf-8")
+
+    assert main(["sync"], config_path=config_path, client=client) == 0
+    assert main(["status"], config_path=config_path) == 0
+    assert main(["search", "read"], config_path=config_path) == 0
+    assert main(["search", "zz[i]"], config_path=config_path) == 0
+    assert main(["canvas"], config_path=config_path) == 0
+
+    shown = " ".join(capsys.readouterr().out.split())
+    assert title in shown
+    assert "read x[/y] :bug: (mistake)" in shown
+    assert "Nothing found for 'zz[i]'." in shown
+    assert shown.count(str(vault)) >= 8
+
+
+def test_a_damaged_file_is_named_instead_of_a_traceback(
+    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+):
+    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
+    config_path, vault = tmp_path / "settings.toml", tmp_path / "vault"
+    init = ["init", "--handle", "tourist", "--vault", str(vault)]
+    main(init, config_path=config_path)
+    client = _client([cf_submission_payload(id=1)])
+    main(["sync"], config_path=config_path, client=client)
+    state = vault / ".handbook" / "sync" / "state.json"
+    state.write_text("<<<<<<< HEAD\n", encoding="utf-8")
+
+    for command in (["sync"], ["sync", "--rebuild-history"], ["status"], ["canvas"]):
+        assert main(command, config_path=config_path, client=client) == 1
+        assert f"{state} is damaged" in capsys.readouterr().out

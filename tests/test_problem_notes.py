@@ -324,6 +324,24 @@ def test_a_note_copied_from_another_one_does_not_merge_two_problems(
     }
 
 
+@pytest.mark.parametrize("title", ["Sum", "?!"])
+def test_an_id_that_looks_like_a_path_stays_in_the_vault(
+    vault_root: Path, sync, cf_submission_payload, title: str
+):
+    note = _note(vault_root, "by hand.md")
+    note.parent.mkdir(parents=True)
+    note.write_text(
+        "---\nid: ../../../../../outside\n"
+        "url: https://codeforces.com/contest/1000/problem/A\n---\nmine\n"
+    )
+
+    sync([cf_submission_payload(id=1, name=title)])
+
+    assert [p.name for p in vault_root.parent.iterdir()] == ["vault"]
+    assert (vault_root / ".handbook/sync/revision_notes/outside.json").exists()
+    assert note.read_text().endswith("mine\n")
+
+
 def test_a_note_that_cannot_be_updated_is_left_alone_and_named(
     vault_root: Path, sync, cf_submission_payload
 ):

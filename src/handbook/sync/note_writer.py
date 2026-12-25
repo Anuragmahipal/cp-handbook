@@ -27,7 +27,7 @@ from handbook.exceptions import NoteError
 from handbook.notes import read_note, refresh_note
 from handbook.sync.revision_note import RevisionNote
 from handbook.template_engine import render as render_jinja_template
-from handbook.utils.filesystem import atomic_write
+from handbook.utils.filesystem import atomic_write, read_json
 from handbook.utils.slug import file_name
 
 REVISION_NOTES_FOLDER = "Revision Notes"
@@ -54,7 +54,7 @@ def write_revision_note(vault_root: Path, note: RevisionNote) -> WrittenNote:
     """
     payload = note.model_dump(mode="json")
 
-    name = file_name(note.problem_title) or note.problem_id
+    name = file_name(note.problem_title) or file_name(note.problem_id)
     markdown_path = vault_root / REVISION_NOTES_FOLDER / f"{name}.md"
     json_path = _json_path(vault_root, note.problem_id)
 
@@ -75,7 +75,8 @@ def has_revision_note(vault_root: Path, problem_id: str) -> bool:
 
 
 def _json_path(vault_root: Path, problem_id: str) -> Path:
-    return vault_root / _JSON_SUBDIR / f"{problem_id}.json"
+    # An id is whatever a note says it is, so it could be "../../x" as well.
+    return vault_root / _JSON_SUBDIR / f"{file_name(problem_id)}.json"
 
 
 def _update(
@@ -84,9 +85,9 @@ def _update(
     """Merge ``markdown`` into the file that's already there. Without the
     JSON record there's no telling what in it was generated, and then the
     file simply stays as it is -- as it does if it's half-edited."""
-    if not json_path.exists():
+    written_from = read_json(json_path)
+    if not written_from:
         return
-    written_from = json.loads(json_path.read_text(encoding="utf-8"))
     previous = render_jinja_template(_TEMPLATE_NAME, **written_from)
     try:
         current = read_note(markdown_path, vault_root)

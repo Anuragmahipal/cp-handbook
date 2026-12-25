@@ -107,7 +107,9 @@ def run_sync(
     An existing note is only ever refreshed in place, never written over:
     see :mod:`handbook.sync.problems`.
     """
-    state = SyncState(vault_root)
+    # All of what was saved is read first: if any of it is damaged, that has
+    # to come out before anything is changed.
+    state, materialized = SyncState(vault_root), MaterializeState(vault_root)
     handbook = Handbook(root=vault_root)
 
     submissions = client.fetch_submissions(handle, count=count)
@@ -125,7 +127,7 @@ def run_sync(
     state.handle = handle
     state.save()  # the notes are written, so what they were written from has to be
 
-    derived = _derive(vault_root, handbook, state)
+    derived = _derive(vault_root, handbook, state, materialized)
     state.last_synced_at = datetime.now()
     state.save()
 
@@ -191,7 +193,7 @@ def run_rebuild(
     ids. ``client`` is accepted for symmetry with :func:`run_sync`, but a
     rebuild never needs the network.
     """
-    state = SyncState(vault_root)
+    state, materialized = SyncState(vault_root), MaterializeState(vault_root)
     handbook = Handbook(root=vault_root)
 
     problems = ProblemNotes(handbook, state).rebuild()
@@ -200,7 +202,7 @@ def run_rebuild(
     state.save()
 
     EvolutionLog.path_in(vault_root).unlink(missing_ok=True)
-    derived = _derive(vault_root, handbook, state)
+    derived = _derive(vault_root, handbook, state, materialized)
     state.last_synced_at = datetime.now()
     state.save()
 
@@ -233,9 +235,13 @@ class _Derived:
     warnings: list[str] = field(default_factory=list)
 
 
-def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
+def _derive(
+    vault_root: Path,
+    handbook: Handbook,
+    state: SyncState,
+    materialize_state: MaterializeState,
+) -> _Derived:
     """Materialize what the problems refer to, then publish all of it."""
-    materialize_state = MaterializeState(vault_root)
     _mend_properties(handbook, state, materialize_state)
     vault = read_vault(vault_root, state, materialize_state)
     handbook.follow(vault.notes)

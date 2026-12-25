@@ -42,6 +42,17 @@ _MODEL_BY_KIND: dict[EventKind, type[LearningEvent]] = {
 }
 
 
+def _event_in(line: str) -> LearningEvent | None:
+    """The event one line of the log records. ``None`` if there's none in it:
+    a conflict marker, say, from merging the logs of two computers. What
+    stands between the markers is still good."""
+    try:
+        data = json.loads(line)
+        return _MODEL_BY_KIND[EventKind(data["kind"])].model_validate(data)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class EvolutionLog:
     """One vault's full learning history, loaded once and appended to
     as :class:`~handbook.evolution.engine.LearningEvolutionEngine`
@@ -62,15 +73,11 @@ class EvolutionLog:
     def _load(self) -> None:
         if not self._path.exists():
             return
-        for raw_line in self._path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            data = json.loads(line)
-            model = _MODEL_BY_KIND[EventKind(data["kind"])]
-            event = model.model_validate(data)
-            self._events.append(event)
-            self._known_ids.add(event.id)
+        for line in self._path.read_text(encoding="utf-8").splitlines():
+            event = _event_in(line)
+            if event is not None and event.id not in self._known_ids:
+                self._events.append(event)
+                self._known_ids.add(event.id)
 
     def has(self, event_id: str) -> bool:
         return event_id in self._known_ids

@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from handbook.models import Contest, KnowledgeItem, Problem, Submission
-from handbook.utils.filesystem import atomic_write
+from handbook.utils.filesystem import atomic_write, read_json
 
 _STATE_RELATIVE_PATH = Path(".handbook") / "sync" / "state.json"
 
@@ -49,9 +49,7 @@ class SyncState:
         self._load()
 
     def _load(self) -> None:
-        if not self._path.exists():
-            return
-        raw = json.loads(self._path.read_text(encoding="utf-8"))
+        raw = read_json(self._path)
         self.handle = raw.get("handle")
         last_synced = raw.get("last_synced_at")
         self.last_synced_at = (

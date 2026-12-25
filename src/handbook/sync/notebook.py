@@ -34,6 +34,7 @@ from handbook.graph import KnowledgeGraph
 from handbook.learning.compiler import KnowledgeCompiler, UnsupportedKnowledgeTypeError
 from handbook.models.base import KnowledgeItem
 from handbook.renderers.notebook import NotebookRenderer
+from handbook.utils.slug import file_name
 
 _NOTEBOOK_ROOT = "Notebook"
 """Vault-relative root for compiled notebook pages -- a sibling of the
@@ -61,7 +62,7 @@ class CompiledNotebookPage:
 def page_name(item: KnowledgeItem) -> str:
     """The file name of ``item``'s page, without ``.html``. A title that is
     nothing but symbols has no slug, and one of 300 characters doesn't fit."""
-    return item.slug[:_LONGEST_NAME] or item.id
+    return item.slug[:_LONGEST_NAME] or file_name(item.id)
 
 
 def compile_notebook_pages(

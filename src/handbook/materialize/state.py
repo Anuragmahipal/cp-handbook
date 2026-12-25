@@ -17,7 +17,7 @@ from pathlib import Path
 
 from handbook.models import Algorithm, Contest, Mistake, Pattern
 from handbook.models.base import KnowledgeItem
-from handbook.utils.filesystem import atomic_write
+from handbook.utils.filesystem import atomic_write, read_json
 
 _STATE_RELATIVE_PATH = Path(".handbook") / "materialize" / "state.json"
 
@@ -42,10 +42,7 @@ class MaterializeState:
         self._load()
 
     def _load(self) -> None:
-        if not self._path.exists():
-            return
-        raw = json.loads(self._path.read_text(encoding="utf-8"))
-        self._items_by_slug = raw.get("items", {})
+        self._items_by_slug = read_json(self._path).get("items", {})
 
     def save(self) -> None:
         payload = {"version": 1, "items": self._items_by_slug}
