@@ -168,7 +168,7 @@ def build_notebook_site(
 
     link_map = {entry.item.id: entry.rel_path for entry in entries}
     nav_index = _build_nav_index(entries)
-    timeline_events = _timeline_events(entries, link_map)
+    timeline_events = _timeline_events(entries, link_map, graph)
 
     pages: list[NotebookSitePage] = []
     notebook_root = vault_root / _NOTEBOOK_ROOT
@@ -402,39 +402,43 @@ def _page_content(
 
 
 def _timeline_events(
-    entries: Sequence[_CompiledEntry], link_map: dict[str, str]
+    entries: Sequence[_CompiledEntry],
+    link_map: dict[str, str],
+    graph: KnowledgeGraph,
 ) -> list[_TimelineEvent]:
     """One event per item, in chronological order -- the vault's own
-    history. For Problems, the timestamp is ``solved_at`` (or
-    ``first_attempted_at`` for unsolved), not ``created_at``, so the
-    timeline reflects when the user actually solved the problem on
-    Codeforces, not when sync ran.
+    history, dated by when things happened on Codeforces and not by when
+    sync ran. For a problem that's when it was solved, or first tried. For
+    anything else it's when the first problem linked to it was, or when its
+    note was started if that's earlier.
     """
+    problems = {
+        entry.item.id: _problem_moment(entry.item)
+        for entry in entries
+        if isinstance(entry.item, Problem)
+    }
     events: list[_TimelineEvent] = []
     for entry in entries:
         item = entry.item
-        rel_path = link_map.get(item.id)
         label = _timeline_label(entry)
         if label is None:
             continue
-
-        # Use historical timestamps for Problems
-        if item.kind == "problem" and hasattr(item, "solved_at"):
-            if item.solved_at is not None:
-                when = item.solved_at
-            elif (
-                hasattr(item, "first_attempted_at")
-                and item.first_attempted_at is not None
-            ):
-                when = item.first_attempted_at
-            else:
-                when = item.created_at
-        else:
-            when = item.created_at
-
+        when = problems.get(item.id)
+        if when is None:
+            linked = (
+                problems[node.id]
+                for edge, node in graph.related(item.id)
+                if node.id in problems and edge.provenance != "field:related_items"
+            )
+            when = min([item.created_at, *linked])
+        rel_path = link_map.get(item.id)
         events.append(_TimelineEvent(when=when, label=label, rel_path=rel_path))
     events.sort(key=lambda event: event.when)
     return events
+
+
+def _problem_moment(problem: Problem) -> datetime:
+    return problem.solved_at or problem.first_attempted_at or problem.created_at
 
 
 def _timeline_label(entry: _CompiledEntry) -> str | None:

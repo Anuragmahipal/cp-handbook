@@ -452,6 +452,26 @@ def test_a_problem_from_another_judge_can_be_written_down(sync, vault_root: Path
     assert "Solved Frog 1" in dashboard
 
 
+def test_the_timeline_dates_a_topic_by_its_first_problem(sync, vault_root: Path):
+    """It used the day its note was written. After the first sync of a real
+    account that was the same day for a hundred contests, and there was no
+    room left for a single solve."""
+    sync()
+    (vault_root / "Mistakes").mkdir()
+    (vault_root / "Mistakes" / "Old one.md").write_text(
+        "---\ncreated: 2019-03-01\n---\nmine\n"
+    )
+
+    sync()
+
+    dashboard = (vault_root / "Notebook" / "index.html").read_text("utf-8")
+    timeline = dashboard.split('<div class="site-main">')[0]
+    months = re.findall(r'timeline-month">([^<]+)<', timeline)
+    assert months == ["March 2019", "May 2021"]
+    for label in ("Solved Ordinary Numbers", "Learned Math", "Contest: 1520"):
+        assert label in timeline
+
+
 def test_a_problem_nothing_is_said_about_has_no_question_marks(
     sync, vault_root: Path, page
 ):

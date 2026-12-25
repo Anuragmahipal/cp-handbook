@@ -378,13 +378,12 @@ def _print_report(report: SyncReport) -> None:
         )
 
     if report.materialization is not None and report.materialization.created:
+        created = [
+            f"{m.item.title} ({m.item.KIND})" for m in report.materialization.created
+        ]
         console.print(
-            f"Materialized [bold]{len(report.materialization.created)}[/bold] "
-            "new knowledge item(s): "
-            + ", ".join(
-                f"{escape(m.item.title)} ({m.item.KIND})"
-                for m in report.materialization.created
-            )
+            f"Materialized [bold]{len(created)}[/bold] new knowledge item(s): "
+            f"{_listed(created)}"
         )
     if report.materialization is not None and report.materialization.warnings:
         _print_warnings(report.materialization.warnings)
@@ -466,9 +465,13 @@ def _print_look_alikes(report: SyncReport) -> None:
         )
 
 
-def _titles(problems: list[Problem], *, limit: int = 5) -> str:
-    shown = ", ".join(escape(problem.title) for problem in problems[:limit])
-    rest = len(problems) - limit
+def _titles(problems: list[Problem]) -> str:
+    return _listed([problem.title for problem in problems])
+
+
+def _listed(names: list[str], *, limit: int = 5) -> str:
+    shown = ", ".join(escape(name) for name in names[:limit])
+    rest = len(names) - limit
     return f"{shown} and {rest} more" if rest > 0 else shown
 
 

@@ -425,6 +425,25 @@ def test_problems_that_look_alike_are_named(
     ]
 
 
+def test_a_first_sync_does_not_list_every_topic_there_is(
+    tmp_path: Path, cf_submission_payload, capsys
+):
+    config_path = tmp_path / "settings.toml"
+    vault_path = str(tmp_path / "vault")
+    main(
+        ["init", "--handle", "tourist", "--vault", vault_path], config_path=config_path
+    )
+    tags = tuple(f"topic {number}" for number in range(9))
+    client = _client([cf_submission_payload(id=1, tags=tags)])
+
+    main(["sync"], config_path=config_path, client=client)
+
+    (line,) = (
+        line for line in capsys.readouterr().out.splitlines() if "Materialized" in line
+    )
+    assert line.endswith("Topic 3 (algorithm), Topic 4 (algorithm) and 5 more")
+
+
 def test_a_rebuild_says_which_notes_it_wrote_again(
     tmp_path: Path, cf_submission_payload, capsys
 ):
