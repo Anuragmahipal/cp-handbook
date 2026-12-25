@@ -12,7 +12,7 @@ from handbook.core.renderer import Renderer
 from handbook.core.storage import StorageEngine
 from handbook.exceptions import DuplicateItemError, InvalidItemError
 from handbook.models import Algorithm, KnowledgeItem
-from handbook.notes import Note, read_note, refresh_note, typed_lines
+from handbook.notes import Note, read_note, refresh_note, typed_text
 from handbook.notes.overlay import written_at
 from handbook.renderers.markdown_renderer import MarkdownRenderer
 
@@ -189,18 +189,24 @@ class Handbook:
             note.path, lambda now: f"{now.text.rstrip()}\n\n{text.strip()}\n"
         )
 
-    def typed_into(self, note: Note, item: KnowledgeItem) -> list[str]:
-        """Every line of ``note`` that a person typed or changed, given that
-        it was generated from ``item``. Empty if there's nothing."""
+    def typed_into(self, note: Note, item: KnowledgeItem) -> str:
+        """Everything a person typed or changed in ``note``, given that it
+        was generated from ``item``. Empty if there's nothing."""
         written = _dates_in(note, item) | {"id": note.properties.get("id", item.id)}
-        return typed_lines(
+        return typed_text(
             note.text, self._renderer.render(item.model_copy(update=written))
         )
 
-    def set_aside(self, path: Path) -> Path:
+    def set_aside(self, note: Note) -> Path | None:
         """Take a note out of the vault by moving it to
-        ``.handbook/removed/``. Returns where it went."""
-        return self._storage.set_aside(path)
+        ``.handbook/removed/``. Returns where it went.
+
+        ``None`` means it's still there, because it was changed since it was
+        read. Whoever decided that it can go didn't know what it says now.
+        """
+        if read_note(note.path, self.root).text != note.text:
+            return None
+        return self._storage.set_aside(note.path)
 
     def follow(self, notes: Mapping[str, Note]) -> None:
         """Take in where the notes in ``notes`` are, by item id: those that

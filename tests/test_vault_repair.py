@@ -111,6 +111,10 @@ def test_leftover_notes_nobody_wrote_in_are_taken_away_but_not_deleted(
         ("tags: []", "tags: [strings]"),
         ("> - None yet -- nice.", "> - Off by one"),
         ("**Created:**", "ask in the discord\n> **Created:**"),
+        ("**Time spent:** —", "**Time spent:** 45m"),
+        ("solved: true", "solved: true  # only after the editorial"),
+        ('created: "2021-05-05T14:40:00Z"', "created: 2021-05-05"),
+        ('Z"\nupdated: ', 'Z"  # the day I started\nupdated: '),
     ],
 )
 def test_a_leftover_note_somebody_wrote_in_is_kept_and_reported(

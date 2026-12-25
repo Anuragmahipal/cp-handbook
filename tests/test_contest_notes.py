@@ -323,9 +323,72 @@ def test_whichever_note_was_written_in_everything_ends_up_in_one(
         if ": " not in line:
             assert line.removeprefix("- ") in shown
 
+    assert ("## From " in text) is (typed_in == {OLD, NOTE})
+
     before = text
     assert old_vault().warnings == []
     assert (vault_root / NOTE).read_text("utf-8") == before
+
+
+@pytest.mark.parametrize("contest", LEGACY_CONTESTS, ids=lambda contest: contest[1])
+def test_the_note_nobody_wrote_in_is_the_one_that_goes(
+    old_vault, vault_root: Path, type_into, contest: tuple
+):
+    """Whatever kind of contest the previous version took it for: a Div. 3
+    round was "Unrated" to it."""
+    type_into(f"Contests/{contest[0]}.md", "- _None recorded yet._", "- start with D")
+
+    report = old_vault()
+
+    assert report.warnings == []
+    assert _notes(vault_root) == [
+        "april-fools-day-contest-2021.md",
+        "codeforces-round-578-div-2.md",
+        "codeforces-round-719-div-3.md",
+    ]
+    (written_in,) = (
+        text
+        for path in (vault_root / "Contests").iterdir()
+        if "- start with D" in (text := path.read_text("utf-8"))
+    )
+    assert f"# 🏆 {contest[1]}\n" in written_in
+    assert written_in.count("Quick Facts") == written_in.count("**Type:**") == 1
+    assert "## From " not in written_in
+
+
+def test_text_from_a_second_note_keeps_its_shape(
+    old_vault, vault_root: Path, type_into
+):
+    typed = """\
+- start with D
+  - unless it is geometry
+    - then E
+
+1. or so
+
+```python
+def solve(a):
+    for x in a:
+
+        if x < 0:
+            return -x
+```"""
+    quoted = "\n".join(f"> {line}".rstrip() for line in typed.split("\n"))
+    type_into(NOTE, "> - _None recorded yet._", quoted)
+    type_into(NOTE, "rank: null", "rank: 512  # my best")
+    type_into(NOTE, "\n## Later\n\n> [!tip] Mine\n> in a callout  \n> of my own\n")
+    type_into(OLD, REFLECTION, "Three solved.\n> Auto")
+
+    old_vault()
+
+    text = (vault_root / NOTE).read_text("utf-8")
+    joined = text[text.index("## From ") :]
+    assert joined == (
+        f"## From {NOTE}\n\n"
+        "```yaml\nrank: 512  # my best\n```\n\n"
+        f"{typed}\n\n"
+        "## Later\n\n> [!tip] Mine\n> in a callout  \n> of my own\n"
+    )
 
 
 def test_the_note_that_was_taken_out_is_not_deleted(old_vault, vault_root: Path):
@@ -351,6 +414,27 @@ def test_an_offline_rebuild_leaves_two_notes_with_text_in_them_alone(
     old_vault()
     text = (vault_root / NOTE).read_text("utf-8")
     assert "Three solved." in text and "Tired." in text
+
+
+@pytest.mark.parametrize("typed", [[], ["Tired."]], ids=["untouched", "written in"])
+def test_an_offline_rebuild_can_go_by_the_named_note(
+    old_vault, vault_root: Path, type_into, typed: list[str]
+):
+    for text in typed:
+        type_into(NOTE, IN_NAMED, text)
+
+    run_rebuild("anurag", vault_root=vault_root)
+
+    assert _notes(vault_root)[-1] == "codeforces-round-719-div-3.md"
+    assert len(_notes(vault_root)) == 3
+    offline = (vault_root / NOTE).read_text("utf-8")
+    old_vault()
+    for text in (offline, (vault_root / NOTE).read_text("utf-8")):
+        section = text[text.index("📋 Problems") : text.index("🔎 Live")]
+        assert section.count("[[Problems/") == 5
+        assert "> ```mermaid\n> graph LR\n>   center[" in section
+        assert "None recorded yet" not in section
+        assert all(line in text for line in typed)
 
 
 # -- contest notes somebody wrote themselves ---------------------------------------

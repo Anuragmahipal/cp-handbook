@@ -326,7 +326,7 @@ class ProblemNotes:
                         "left alone. Move over what you need, then delete it."
                     )
                 else:
-                    self._handbook.set_aside(note.path)
+                    self._handbook.set_aside(note)
 
     def _relative(self, path: Path | None) -> str:
         if path is None:
@@ -484,7 +484,7 @@ def _from_key(key: str, submissions: list[Submission]) -> Problem:
 def _left_behind(key: str, submissions: list[Submission], note: Note) -> Problem:
     """What an earlier rebuild generated the leftover ``note`` from, wrong
     index and link included. (For ``1520F1`` it wrote index ``A`` and a
-    link ending in ``/1``.)"""
+    link ending in ``/1``.) It never knew how long a problem took."""
     contest_id = submissions[0].contest_id if submissions else None
     last = key[-1]
     url = f"https://codeforces.com/contest/{contest_id}/problem/{last}"
@@ -497,7 +497,7 @@ def _left_behind(key: str, submissions: list[Submission], note: Note) -> Problem
         contest_id=str(contest_id) if contest_id is not None else None,
         url=url if contest_id else "",
         source=ProblemSource.PRACTICE,
-    ).model_copy(update=_printed_result(note))
+    ).model_copy(update=_printed_result(note) | {"time_spent_minutes": None})
 
 
 def _with_key(title: str, key: str) -> str:

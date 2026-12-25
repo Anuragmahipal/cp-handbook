@@ -263,7 +263,7 @@ def literal_reading(chunk: str) -> str | list[str] | None:
     if not rest:
         return None if value.startswith(("[", "{")) else _without_quotes(value)
     entries = [_LIST_ENTRY.match(line) for line in rest]
-    if value or not all(entries):
+    if (value and not value.startswith("#")) or not all(entries):
         return None
     return [_without_quotes(entry["text"]) for entry in entries if entry]
 

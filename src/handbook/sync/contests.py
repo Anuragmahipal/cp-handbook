@@ -28,8 +28,8 @@ from handbook.exceptions import NoteError, StorageError
 from handbook.handbook import Handbook
 from handbook.materialize import MaterializeState
 from handbook.models import Contest, Problem, Relation, RelationType
+from handbook.models.enums import ContestType
 from handbook.notes import Note
-from handbook.notes.content import read_content
 from handbook.sync.codeforces import CodeforcesClient, CodeforcesError
 from handbook.sync.mapping import build_contest_item
 from handbook.sync.state import SyncState
@@ -118,15 +118,18 @@ class ContestNotes:
         home = self._vault.notes.get(saved.id)
         written_from, others = saved, self._other_notes(key, saved, known)
         for contest, note in others:
-            generated = self._as_generated(contest, known) or saved
+            generated = self._as_generated(contest, note, known, saved)
+            typed = self._handbook.typed_into(note, generated)
             if home is None or not self._handbook.typed_into(home, written_from):
                 if home is not None:
-                    self._handbook.set_aside(home.path)
+                    self._handbook.set_aside(home)
                 home, written_from = note, generated
-            elif self._handbook.typed_into(note, generated):
-                if known is None:
-                    return  # two notes with text in them, and no telling them apart
-                home = self._joined(home, note, generated)
+            elif not typed:
+                self._handbook.set_aside(note)
+            elif known is None:
+                return  # two notes with text in them, and no telling them apart
+            else:
+                home = self._joined(home, note, typed)
 
         item = self._with_everything_known(key, saved, known, problems)
         if item == saved and not others:
@@ -193,28 +196,32 @@ class ContestNotes:
                 found.append((item, self._vault.notes[item.id]))
         return found
 
-    @staticmethod
-    def _as_generated(item: Contest, known: Contest | None) -> Contest | None:
-        """What a note under the contest's real name was written from."""
-        return known.model_copy(update={"id": item.id}) if known is not None else None
+    def _as_generated(
+        self, contest: Contest, note: Note, known: Contest | None, saved: Contest
+    ) -> Contest:
+        """What a note under the contest's real name was written from. It
+        never listed the problems.
 
-    def _joined(self, home: Note, other: Note, generated: Contest) -> Note:
-        """Add everything typed into ``other`` to ``home``, and take ``other``
-        out of the vault."""
-        content = read_content(other.body, Contest)
-        parts = [content.values.get("notes", "")]
-        for name in ("takeaways", "problems"):
-            entries = [*content.values.get(name, []), *content.links.get(name, [])]
-            parts.append("\n".join(f"- {entry}" for entry in entries))
-        parts.append(content.values["extra_notes"])
-        text = "\n\n".join(part for part in parts if part)
-        there = {line.strip("> -") for line in text.split("\n")}
-        typed = self._handbook.typed_into(other, generated)
-        rest = [line for line in typed if line.strip("> -") not in there]
-        text = "\n\n".join(part for part in (text, "\n".join(rest)) if part)
+        Earlier versions told rated contests from unrated ones by their
+        scoring rules alone, and were often wrong. So of the kinds it could
+        have been taken for, it's the one that explains the most of what the
+        note says.
+        """
+        if known is None:
+            return saved.model_copy(update={"problems": []})
+        candidates = [
+            known.model_copy(update={"id": contest.id, "contest_type": kind})
+            for kind in (known.contest_type, ContestType.RATED, ContestType.UNRATED)
+        ]
+        return min(candidates, key=lambda c: len(self._handbook.typed_into(note, c)))
 
-        joined = self._handbook.append(home, f"## From {other.relative_path}\n\n{text}")
-        self._handbook.set_aside(other.path)
+    def _joined(self, home: Note, other: Note, typed: str) -> Note:
+        """Add ``typed``, which is all that was typed into ``other``, to
+        ``home``, and take ``other`` out of the vault."""
+        joined = self._handbook.append(
+            home, f"## From {other.relative_path}\n\n{typed}"
+        )
+        self._handbook.set_aside(other)
         return joined
 
 

@@ -16,7 +16,7 @@ existing note is ever changed (:mod:`handbook.notes.refresh`).
 from __future__ import annotations
 
 from handbook.notes.note import Note, read_note
-from handbook.notes.refresh import refresh_note, typed_lines
+from handbook.notes.refresh import refresh_note, typed_text
 from handbook.notes.scan import read_notes
 
-__all__ = ["Note", "read_note", "read_notes", "refresh_note", "typed_lines"]
+__all__ = ["Note", "read_note", "read_notes", "refresh_note", "typed_text"]

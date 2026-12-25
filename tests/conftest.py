@@ -98,12 +98,14 @@ def codeforces():
     ``codeforces(submissions, contests=[(1520, "Codeforces Round 719")])``
     serves ``user.status`` newest first, and ``contest.list`` the way
     https://codeforces.com/apiHelp/methods#contest.list describes it:
-    ``gym=true`` returns gym contests *only*. With ``contests=None`` it
-    refuses to. Every requested URL is appended to ``client.requests``.
+    ``gym=true`` returns gym contests *only*. A contest may say more about
+    itself than its number and name (see ``_contest`` below). With
+    ``contests=None``, ``contest.list`` is refused. Every requested URL is
+    appended to ``client.requests``.
     """
 
     def _build(
-        submissions: list[dict], contests: list[tuple[int, str]] | None = ()
+        submissions: list[dict], contests: list[tuple] | None = ()
     ) -> CodeforcesClient:
         requests: list[str] = []
 
@@ -120,25 +122,28 @@ def codeforces():
                 failed = {"status": "FAILED", "comment": "Call limit exceeded"}
                 return json.dumps(failed).encode()
             gym = parse_qs(request.query).get("gym") == ["true"]
-            return _ok(
-                [
-                    {
-                        "id": contest_id,
-                        "name": name,
-                        "type": "CF",
-                        "phase": "FINISHED",
-                        "frozen": False,
-                        "durationSeconds": 7200,
-                        "startTimeSeconds": 1_620_225_300,
-                    }
-                    for contest_id, name in contests
-                    if (contest_id >= 100_000) == gym
-                ]
-            )
+            return _ok([_contest(*c) for c in contests if (c[0] >= 100_000) == gym])
 
         client = CodeforcesClient(transport=_transport)
         client.requests = requests
         return client
+
+    def _contest(
+        contest_id: int,
+        name: str,
+        scoring: str = "CF",
+        seconds: int = 7200,
+        started: int = 1_620_225_300,
+    ) -> dict:
+        return {
+            "id": contest_id,
+            "name": name,
+            "type": scoring,
+            "phase": "FINISHED",
+            "frozen": False,
+            "durationSeconds": seconds,
+            "startTimeSeconds": started,
+        }
 
     def _ok(result: list[dict]) -> bytes:
         return json.dumps({"status": "OK", "result": result}).encode()
@@ -149,10 +154,11 @@ def codeforces():
 _LEGACY_VAULTS = Path(__file__).parent / "legacy_vaults"
 
 LEGACY_CONTESTS = [
-    (1520, "Codeforces Round 719 (Div. 3)"),
-    (1200, "Codeforces Round 578 (Div. 2)"),
-    (9001, "April Fools Day Contest: 2021"),
+    (1520, "Codeforces Round 719 (Div. 3)", "ICPC", 9000, 1_620_225_300),
+    (1200, "Codeforces Round 578 (Div. 2)", "CF", 7200, 1_565_526_900),
+    (9001, "April Fools Day Contest: 2021", "ICPC", 7200, 1_617_287_700),
 ]
+"""What Codeforces answered when :func:`legacy_vault` was written."""
 
 
 @pytest.fixture

@@ -13,7 +13,7 @@ import pytest
 from handbook import Handbook
 from handbook.exceptions import DuplicateItemError, NoteError
 from handbook.models import Contest, Problem
-from handbook.notes import read_note, refresh_note, typed_lines
+from handbook.notes import read_note, refresh_note, typed_text
 from handbook.renderers.markdown_renderer import MarkdownRenderer
 
 RENDER = MarkdownRenderer().render
@@ -132,6 +132,18 @@ def test_a_callout_somebody_deleted_is_not_brought_back():
     assert "Algorithms & Patterns" not in _refresh(text)
 
 
+@pytest.mark.parametrize("after", [AFTER, _problem(title="Renamed", tags=[])])
+def test_a_diagram_somebody_took_out_is_not_brought_back_in_pieces(after: Problem):
+    text = re.sub(r"> ```mermaid\n(> .*\n)*?> ```\n", "", RENDER(BEFORE))
+    assert "mermaid" not in text
+
+    result = _refresh(text, after=after)
+
+    section = result[result.index("🧠 Algorithms") : result.index("⚠️ Mistakes")]
+    assert "center" not in section
+    assert ("> - **Brute Force**" in section) is (after is AFTER)
+
+
 def test_a_retyped_title_is_not_joined_by_the_generated_one():
     text = RENDER(BEFORE).replace("# 🧩 Ordinary Numbers", "# Repdigits")
 
@@ -176,6 +188,20 @@ def test_a_remark_behind_a_property_outlives_its_value():
     assert "rating: 800  # not rated yet" in _refresh(text)
 
 
+@pytest.mark.parametrize("empty", [" []", "", " null", " [ ]"])
+def test_a_remark_behind_an_empty_list_outlives_it_as_well(empty: str):
+    before = _problem(tags=[])
+    text = RENDER(before).replace("tags: []", f"tags:{empty}  # dp? ask Rahul")
+
+    first = _refresh(text, before)
+    second = _refresh(first, AFTER, _problem(tags=["dp"]))
+    third = _refresh(second, _problem(tags=["dp"]), before)
+
+    assert "tags:  # dp? ask Rahul\n  - math\n  - brute force\n" in first
+    assert "tags:  # dp? ask Rahul\n  - dp\nplatform" in second
+    assert "tags: []  # dp? ask Rahul\n" in third
+
+
 def test_text_that_was_never_escaped_is_not_an_edit():
     before = _problem(title='The "Quoted" Problem', tags=["*special", "yes"])
     broken = RENDER(before).replace(r"\"Quoted\"", '"Quoted"')
@@ -184,7 +210,7 @@ def test_text_that_was_never_escaped_is_not_an_edit():
 
     assert _refresh(broken, before, before) == RENDER(before)
     assert _refresh(broken.replace(' Problem"', ' Problem"  # typed'), before, before)
-    assert typed_lines(broken, RENDER(before)) == []
+    assert typed_text(broken, RENDER(before)) == ""
 
 
 def test_a_remark_behind_a_broken_property_outlives_it_too():
@@ -196,7 +222,7 @@ def test_a_remark_behind_a_broken_property_outlives_it_too():
     result = _refresh(broken, before, before)
 
     assert r'title: "The \"Quoted\" Problem"  # check' in result
-    assert typed_lines(broken, RENDER(before)) != []
+    assert "# check" in typed_text(broken, RENDER(before))
 
 
 def test_obsidian_reformatting_a_property_is_not_an_edit():
@@ -235,15 +261,24 @@ def test_a_half_edited_note_is_refused_rather_than_guessed_at():
 
 
 def test_an_untouched_note_holds_nothing_typed():
-    assert typed_lines(RENDER(BEFORE), RENDER(BEFORE)) == []
+    assert typed_text(RENDER(BEFORE), RENDER(BEFORE)) == ""
 
 
-def test_dates_and_submission_facts_are_not_typed_text():
-    older = _problem(
-        solved=True, attempts=7, created_at="2020-01-01", updated_at="2020-02-02"
-    )
+def test_nor_does_one_obsidian_has_written_out_again():
+    text = RENDER(BEFORE).replace("rating: null", "rating:")
+    text = text.replace("tags:\n  - math", "tags: [math]").replace("aliases: []\n", "")
+    text = re.sub(r'^(created|updated|url|title): "(.*)"$', r"\1: \2", text, flags=re.M)
 
-    assert typed_lines(RENDER(older), RENDER(BEFORE)) == []
+    assert text.count("2021-05-05T14:40:00Z\n") == 2
+    assert typed_text(text, RENDER(BEFORE)) == ""
+
+
+def test_the_dates_in_a_note_are_its_own(hb: Handbook, vault_root: Path):
+    """The item it came from doesn't know when that was."""
+    note = read_note(hb.store(BEFORE), vault_root)
+
+    assert RENDER(BEFORE) != note.text
+    assert hb.typed_into(note, BEFORE) == ""
 
 
 @pytest.mark.parametrize(
@@ -259,12 +294,34 @@ def test_dates_and_submission_facts_are_not_typed_text():
         ("rating: null", "rating: null\nmood: good"),
         ("---\n\n# 🧩", "# a comment\n---\n\n# 🧩"),
         ('FROM "Problems"', 'FROM "Problems" AND #redo'),
+        ("solved: false", "solved: false  # so close"),
+        ('created: "2021-05-05T14:40:00Z"', "created: 2021-05-05"),
+        ("**Time spent:** —", "**Time spent:** 45m"),
+        ("**Updated:** May 05, 2021", "**Updated:** yesterday"),
     ],
 )
 def test_any_edit_at_all_counts_as_typed(old: str, new: str):
     text = RENDER(BEFORE).replace(old, new, 1)
+    assert old == new or text != RENDER(BEFORE)
 
-    assert bool(typed_lines(text, RENDER(BEFORE))) is (old != new)
+    assert bool(typed_text(text, RENDER(BEFORE))) is (old != new)
+
+
+def test_typed_text_comes_back_in_the_shape_it_was_typed_in():
+    text = RENDER(BEFORE).replace("rating: null", "rating: 900  # or so\nmood: ok")
+    text = text.replace(
+        "> Write your approach here -- what was the key insight?",
+        "> Count lengths:\n>\n> ```python\n> for n in a:\n>     f(n)\n> ```",
+    )
+    text = text.replace("> - **Math**", "> - **Math**\n>   - only sums")
+    text += "\n> [!tip] Mine\n> > nested\n\nThe end.\n"
+
+    assert typed_text(text, RENDER(BEFORE)) == (
+        "```yaml\nrating: 900  # or so\nmood: ok\n```\n\n"
+        "Count lengths:\n\n```python\nfor n in a:\n    f(n)\n```\n\n"
+        "  - only sums\n\n"
+        "> [!tip] Mine\n> > nested\n\nThe end."
+    )
 
 
 # -- the rule itself, against random edits ----------------------------------------
@@ -340,8 +397,9 @@ def _random_property_edit(rng: random.Random, lines: list[str], tag: str) -> lis
 def test_no_typed_property_is_ever_lost_whatever_was_edited(seed: int):
     rng = random.Random(seed)
     odd = _problem(title='a "b" \\ c: d', tags=["*special", "x: y"], algorithms=[])
-    versions = [BEFORE, AFTER, odd, _problem(tags=[], url="x", difficulty="Hard")]
-    current = rng.choice([BEFORE, odd])
+    bare = _problem(tags=[], url="x", difficulty="Hard")
+    versions = [BEFORE, AFTER, odd, bare]
+    current = rng.choice([BEFORE, odd, bare])
     _, top, body = RENDER(current).split("---\n", 2)
     if rng.random() < 0.5:  # as it was written before text was escaped
         top = top.replace("\\\\", "\\").replace('\\"', '"').replace('"x: y"', "x: y")
@@ -452,8 +510,17 @@ def test_refresh_keeps_windows_line_endings_and_permissions(hb: Handbook):
 
 
 def test_a_note_set_aside_can_still_be_found(hb: Handbook, vault_root: Path):
-    aside = hb.set_aside(hb.store(BEFORE))
+    aside = hb.set_aside(read_note(hb.store(BEFORE), vault_root))
 
     assert aside == vault_root / ".handbook/removed/Problems/ordinary-numbers.md"
     assert aside.exists()
-    assert hb.set_aside(hb.store(BEFORE)).name == "ordinary-numbers-2.md"
+    again = hb.set_aside(read_note(hb.store(BEFORE), vault_root))
+    assert again.name == "ordinary-numbers-2.md"
+
+
+def test_a_note_changed_a_moment_ago_is_not_set_aside(hb: Handbook, vault_root: Path):
+    note = read_note(hb.store(BEFORE), vault_root)
+    note.path.write_text(note.text + "\nmine\n")
+
+    assert hb.set_aside(note) is None
+    assert note.path.read_text().endswith("mine\n")
