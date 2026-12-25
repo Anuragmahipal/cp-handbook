@@ -60,6 +60,7 @@ from handbook.learning.compiler.helpers import (
 )
 from handbook.learning.compiler.result import CompilationResult
 from handbook.learning.enums import CalloutKind
+from handbook.models.enums import ProblemSource
 from handbook.models.problem import Problem
 
 
@@ -123,15 +124,18 @@ class ProblemCompiler(Compiler[Problem]):
         mistake_blocks = []
         tries = _tries(item)
         if tries > 1:
-            took = f"Took {tries} attempts before solving."
-            still_open = f"{tries} attempts so far, and not solved yet."
+            history = f"{tries} attempts."
+            if item.solved:
+                history = f"Took {tries} attempts before solving."
+            elif item.solved is False:
+                history = f"{tries} attempts so far, and not solved yet."
             mistake_blocks.append(
                 bulleted_callout(
                     item,
                     "block:attempt-history",
                     kind=CalloutKind.MISTAKE,
                     title="Attempt History",
-                    lines=[took if item.solved else still_open],
+                    lines=[history],
                 )
             )
         mistake_pairs = merge_pairs(
@@ -202,16 +206,19 @@ def _overview_text(item: Problem) -> str:
         parts.append(f"Problem {item.index}")
     if item.rating is not None:
         parts.append(f"rated {item.rating}")
-    parts.append(f"source: {item.source.value}")
-    headline = " · ".join(parts) + "."
+    if item.source is not ProblemSource.OTHER:
+        parts.append(f"source: {item.source.value}")
 
+    sentences = [" · ".join(parts) + "."]
+    tries = _tries(item)
     if item.solved:
-        status = f"Solved in {_tries(item)} attempt(s)."
-    else:
-        status = f"Not yet solved ({item.attempts} attempt(s) so far)."
+        sentences.append(f"Solved in {tries} attempt(s)." if tries else "Solved.")
+    elif item.solved is False:
+        so_far = f" ({tries} attempt(s) so far)" if tries else ""
+        sentences.append(f"Not yet solved{so_far}.")
     if item.time_spent_minutes is not None:
-        status += f" Time to solve: {item.time_spent_minutes} min."
-    return f"{headline} {status}"
+        sentences.append(f"Time to solve: {item.time_spent_minutes} min.")
+    return " ".join(sentences)
 
 
 def _summary(item: Problem) -> str:

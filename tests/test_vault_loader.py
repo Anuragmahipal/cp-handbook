@@ -57,6 +57,13 @@ def page(vault_root: Path):
     return _page
 
 
+def _card(vault_root: Path, label: str) -> int:
+    """One of the numbers at the top of the dashboard."""
+    dashboard = (vault_root / "Notebook" / "index.html").read_text("utf-8")
+    card = rf'stat-value">(\d+)</div><div class="site-stat-label">{label}<'
+    return int(re.search(card, dashboard)[1])
+
+
 def _item(vault_root: Path, title: str):
     return next(i for i in load_vault(vault_root).items if i.title == title)
 
@@ -437,6 +444,52 @@ def test_a_problem_nothing_is_said_about_has_no_question_marks(
     sync()
 
     assert "?" not in page("Problems/some-idea").replace("Some idea?", "")
+
+
+@pytest.mark.parametrize(
+    ("properties", "says", "listed_under"),
+    [
+        ("rating: 800", None, None),
+        ("attempts: 3", "3 attempts.", None),
+        ("solved:", None, None),
+        ("solved: true", "Solved.", "Recently Solved"),
+        ("solved_at: 2026-05-01", "Solved.", "Recently Solved"),
+        ("solved: true\nattempts: 3", "Solved in 3 attempt(s).", "Recently Solved"),
+        ("solved: false", "Not yet solved.", "Upsolve"),
+        (
+            "solved: false\nattempts: 2",
+            "Not yet solved (2 attempt(s) so far).",
+            "Upsolve",
+        ),
+    ],
+)
+def test_only_what_the_note_says_is_said_about_solving_it(
+    sync, vault_root: Path, page, properties: str, says: str, listed_under: str
+):
+    """It used to be "Solved in 1 attempt(s)", whatever the note said, and was
+    counted and dated like that, too."""
+    sync()
+    solved_before = _card(vault_root, "Problems Solved")
+    (vault_root / "Problems" / "Frog 1.md").write_text(f"---\n{properties}\n---\nx\n")
+
+    report = sync()
+
+    text = " ".join(page("Problems/frog-1").split())
+    assert says in text if says else "olved" not in text and "ttempt" not in text
+    assert "source" not in text
+    dashboard = (vault_root / "Notebook" / "index.html").read_text("utf-8")
+    lists = dict(re.findall(r"<h2>([\w ]+)</h2>(.*?)</section>", dashboard, re.S))
+    where = [name for name in ("Recently Solved", "Upsolve") if "Frog" in lists[name]]
+    assert where == ([listed_under] if listed_under else [])
+    is_solved = listed_under == "Recently Solved"
+    assert _card(vault_root, "Problems Solved") == solved_before + is_solved
+    events = [e.summary for e in report.evolution.learning_events]
+    timeline = dashboard.split('<div class="site-main">')[0]
+    if listed_under is None:
+        assert events == [] and "Frog 1" not in timeline
+    else:
+        assert events == [f"{'Solved' if is_solved else 'Attempted'} Frog 1"]
+        assert events[0] in timeline
 
 
 def test_a_hand_written_note_answers_to_a_tag_by_any_of_its_names(

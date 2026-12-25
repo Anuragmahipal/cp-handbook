@@ -60,6 +60,9 @@ _UNSAID = {"platform": "Other", "contest": "?", "index": "?"}
 """What a problem or contest somebody wrote down is missing if they
 didn't say, for fields that can't be blank."""
 
+_NOT_ASSUMED = {"source": "Other", "solved": None, "attempts": 0}
+"""What is only true of a problem somebody wrote down if they say so."""
+
 _LINK_LINE = re.compile(r"^> \*\*Link:\*\* (?P<url>\S+)", re.MULTILINE)
 
 
@@ -199,12 +202,13 @@ class _Loader:
         created = as_moment(note.properties.get("created"))
         if created is None:
             created = as_moment(record.created_at) if record else written_at(note)
+        unsaid = (_UNSAID | _NOT_ASSUMED).items()
         return kind(
             id=item_id,
             title=note.path.stem,
             created_at=created,
             updated_at=created,
-            **{name: _UNSAID[name] for name in _UNSAID if name in kind.model_fields},
+            **{name: value for name, value in unsaid if name in kind.model_fields},
         )
 
     def _id_for(self, note: Note, kind: type[KnowledgeItem], name: str) -> str:

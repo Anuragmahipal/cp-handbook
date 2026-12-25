@@ -241,6 +241,8 @@ class LearningEvolutionEngine:
 
             # Use historical timestamps from the Problem, not sync time
             solved = getattr(item, "solved", True)
+            if solved is None:
+                continue  # written down by hand, and it doesn't say
             kind = EventKind.SOLVED if solved else EventKind.ATTEMPTED
             verb = "Solved" if solved else "Attempted"
 

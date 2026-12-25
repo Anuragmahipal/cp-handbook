@@ -442,6 +442,8 @@ def _timeline_label(entry: _CompiledEntry) -> str | None:
     kind = item.kind
     if kind == "problem":
         solved = getattr(item, "solved", True)
+        if solved is None:
+            return None  # written down by hand, and it doesn't say
         return f"{'Solved' if solved else 'Attempted'} {item.title}"
     if kind == "mistake":
         return f"Recorded mistake: {item.title}"
@@ -696,7 +698,7 @@ def _render_dashboard(
 
     # Upsolve: unsolved problems ordered by attempts, rating, recency
     unsolved = sorted(
-        (e for e in problems if not getattr(e.item, "solved", True)),
+        (e for e in problems if getattr(e.item, "solved", True) is False),
         key=lambda e: (
             -getattr(e.item, "attempt_count", 0),
             -(e.item.rating or 0),
