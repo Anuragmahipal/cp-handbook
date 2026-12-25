@@ -24,7 +24,6 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterator
-from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -37,7 +36,6 @@ from handbook.notes.note import (
 )
 
 _CALLOUT = re.compile(r"^>\s*\[!(?P<type>[\w-]+)\][+-]?\s*(?P<title>.*)$")
-_MOMENT = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
 
 def refresh_note(current: str, *, previous: str, fresh: str) -> str:
@@ -179,24 +177,15 @@ def _same_literally(chunk: str, generated: str) -> bool:
 
 def _comparable(value: Any) -> Any:
     """``value`` with the differences that carry no meaning removed:
-    ``null``, ``""`` and ``[]`` all say "nothing here", ``1520`` and
-    ``"1520"`` are the same contest, and a moment is the same one with or
-    without quotes around it."""
+    ``null``, ``""`` and ``[]`` all say "nothing here", and ``1520`` and
+    ``"1520"`` are the same contest."""
     if value is None or value == "" or value == []:
         return None
     if isinstance(value, list):
         return [_comparable(entry) for entry in value]
     if isinstance(value, bool | dict):
         return value
-    if isinstance(value, datetime):
-        return value.isoformat()
-    text = str(value)
-    if _MOMENT.match(text):
-        try:
-            return datetime.fromisoformat(text).isoformat()
-        except ValueError:
-            return text
-    return text
+    return str(value)
 
 
 def _without_remark(chunk: str) -> tuple[str, str]:

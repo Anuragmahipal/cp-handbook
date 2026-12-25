@@ -93,8 +93,8 @@ kept, so deleting one is always a way out.
    - Nothing changed, which is the usual case. The file isn't touched.
 
    A problem that was just solved for the first time also gets a revision
-   note (`Revision Notes/<slug>.md`). A note somebody deleted isn't written
-   again.
+   note (`Revision Notes/<slug>.md`), which is kept up to date the same way.
+   A note somebody deleted isn't written again.
 5. **Mend properties that don't parse.** Earlier versions wrote a title
    with a quote in it, or a tag like `*special`, in a way YAML can't read.
    Those lines are quoted properly; hand edits to them stay.

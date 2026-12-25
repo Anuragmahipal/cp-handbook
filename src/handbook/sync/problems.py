@@ -41,6 +41,7 @@ from handbook.sync.mapping import build_problem_item, problem_id, topic_name_for
 from handbook.sync.note_writer import (
     WrittenNote,
     has_revision_note,
+    refresh_revision_note,
     write_revision_note,
 )
 from handbook.sync.revision_note import RevisionNote, generate_revision_note
@@ -192,21 +193,28 @@ class ProblemNotes:
             if changed and self._refresh(key, item, previous=saved) is None:
                 return
 
-        # The JSON record outlives a revision note its owner deleted, so a
-        # solved problem without one has never had a revision note at all.
-        if submission.accepted and not has_revision_note(self._handbook.root, item.id):
+        if submission.accepted:
+            root = self._handbook.root
             note = generate_revision_note(item, submission, item.submissions)
-            self._changes.imported.append(
-                SyncedProblem(
-                    item=item,
-                    vault_path=self._handbook.note_path(item.id) or self._handbook.root,
-                    note=note,
-                    note_paths=write_revision_note(self._handbook.root, note),
+            # The JSON record outlives a revision note its owner deleted, so a
+            # solved problem without one has never had a revision note at all.
+            if not has_revision_note(root, item.id):
+                self._changes.imported.append(
+                    SyncedProblem(
+                        item=item,
+                        vault_path=self._handbook.note_path(item.id) or root,
+                        note=note,
+                        note_paths=write_revision_note(root, note),
+                    )
                 )
-            )
-        elif is_new and not submission.accepted:
+                return
+            # The solve that was fetched may be a later one than the first.
+            first_solved = {"solved_at": item.solved_at}
+            refresh_revision_note(root, note.model_copy(update=first_solved))
+        elif is_new:
             self._changes.attempted.append(item)
-        elif changed:
+            return
+        if changed:
             self._changes.updated.append(item)
 
     def _settle(

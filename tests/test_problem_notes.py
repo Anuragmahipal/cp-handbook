@@ -58,6 +58,47 @@ def test_a_rating_and_tags_assigned_after_the_round_reach_the_note(
     assert [p.title for p in report.updated] == ["Sample Problem"]
 
 
+def test_they_reach_the_revision_note_too(
+    vault_root: Path, sync, cf_submission_payload, type_into
+):
+    """What it says under Recognition is just that: the tags and the rating.
+    Synced on the day of the round, it used to stay a dash for good."""
+    sync([cf_submission_payload(id=1, rating=None, tags=())])
+    revision_note = vault_root / "Revision Notes" / "sample-problem.md"
+    assert "> [!question]+ Recognition\n> —\n" in revision_note.read_text()
+    type_into("Revision Notes/sample-problem.md", "Describe the core", "Sort. Then")
+    footer = revision_note.read_text().rsplit("---", 1)[1]
+    rated = cf_submission_payload(id=1, rating=1700, tags=("greedy",))
+
+    sync([rated])
+
+    text = revision_note.read_text()
+    assert "> **Rating:** 1700  ·  **Source:** Contest\n> **Tags:** greedy\n" in text
+    assert "> Tags: greedy — Rating 1700\n" in text and "—\n>" not in text
+    assert "Sort. Then idea in 1-2 lines." in text
+    assert text.endswith(footer)
+    before = revision_note.stat().st_mtime_ns
+    sync([rated])
+    assert revision_note.stat().st_mtime_ns == before
+
+
+@pytest.mark.parametrize("chosen_name", ["Greedy one.md", None])
+def test_a_revision_note_that_was_renamed_or_deleted_is_not_written_again(
+    vault_root: Path, sync, cf_submission_payload, chosen_name: str | None
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    folder = vault_root / "Revision Notes"
+    revision_note = folder / "sample-problem.md"
+    if chosen_name:
+        revision_note.rename(folder / chosen_name)
+    else:
+        revision_note.unlink()
+
+    sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert [p.name for p in folder.iterdir()] == ([chosen_name] if chosen_name else [])
+
+
 def test_a_corrected_rating_is_not_corrected_back(
     vault_root: Path, sync, cf_submission_payload
 ):
@@ -197,6 +238,8 @@ def test_solving_it_again_does_not_change_how_it_was_first_solved(
     text = _note(vault_root).read_text()
     assert 'source: "Contest"' in text
     assert "**Attempts:** 2  ·  **Time spent:** 10m" in text
+    revision_note = vault_root / "Revision Notes" / "sample-problem.md"
+    assert "**Solved:** Nov 14, 2023" in revision_note.read_text()
 
 
 def test_a_sync_that_breaks_off_halfway_does_not_confuse_the_next_one(

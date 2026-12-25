@@ -118,6 +118,23 @@ def test_updating_by_id_preserves_created_at_and_bumps_updated_at(hb: Handbook):
     assert "updated-tag" in second_content
 
 
+def test_create_never_writes_over_a_note(hb: Handbook):
+    """``store()`` would: to it, the same id means the same note."""
+    item = Algorithm(title="Hashing", id="a")
+    path = hb.create(item)
+    path.write_text("mine", encoding="utf-8")
+
+    with pytest.raises(DuplicateItemError, match="already has a note"):
+        hb.create(item)
+    with pytest.raises(DuplicateItemError):
+        hb.create(item.model_copy(update={"title": "Renamed"}))
+    with pytest.raises(DuplicateItemError):
+        hb.create(Algorithm(title="Hashing", id="b"))
+
+    assert path.read_text(encoding="utf-8") == "mine"
+    assert list(path.parent.iterdir()) == [path]
+
+
 def test_overwrite_policy_rejects_by_default(hb: Handbook):
     hb.store(Algorithm(title="Dijkstra"))
 

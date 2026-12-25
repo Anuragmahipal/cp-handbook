@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import json
 
 import pytest
 
+from handbook.sync import codeforces
 from handbook.sync.codeforces import (
     CFProblem,
     CodeforcesAPIError,
@@ -106,6 +108,30 @@ def test_transport_error_propagates():
 
 
 # -- CFProblem -----------------------------------------------------------
+
+
+def test_requests_are_as_far_apart_as_codeforces_asks(monkeypatch):
+    now, waited = 100.0, []
+
+    def _sleep(seconds: float) -> None:
+        nonlocal now
+        waited.append(seconds)
+        now += seconds
+
+    def _answer(request, timeout):
+        return io.BytesIO(b'{"status": "OK", "result": []}')
+
+    monkeypatch.setattr(codeforces.time, "monotonic", lambda: now)
+    monkeypatch.setattr(codeforces.time, "sleep", _sleep)
+    monkeypatch.setattr(codeforces.urllib.request, "urlopen", _answer)
+    client = CodeforcesClient()
+
+    client.fetch_submissions("tourist")
+    client.fetch_contests()
+    now += 5
+    client.fetch_contests(gym=True)
+
+    assert waited == [0.0, 2.0, 0.0]
 
 
 def test_problem_key_uses_contest_id_and_index():

@@ -183,6 +183,22 @@ def test_weak_areas_ranks_mistakes_by_live_backlink_count(vault_root: Path):
     assert off_by_one_pos < wrong_type_pos  # 2 occurrences ranks above 1
 
 
+def test_mastery_counts_topics_and_the_problems_somebody_gave_a_status(
+    vault_root: Path,
+):
+    """A problem has no solve count to go by. All of them used to be "new"."""
+    items = [
+        Algorithm(title="Hashing"),
+        Mistake(title="Overflow", status="Needs Review"),
+        _problem("Sum"),
+        _problem("Max", status="Mastered"),
+    ]
+    build_notebook_site(vault_root, items, GraphBuilder(items).build())
+
+    dashboard = (vault_root / "Notebook" / "index.html").read_text("utf-8")
+    assert "<h2>Mastery</h2><p>1 new, 1 due, 1 mastered</p>" in dashboard
+
+
 def test_report_node_and_edge_counts_match_the_input_graph(vault_root: Path):
     p1 = _problem("Candies", algorithms=[Relation(target="Binary Search")])
     algorithm = Algorithm(title="Binary Search")

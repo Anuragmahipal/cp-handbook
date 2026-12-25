@@ -233,6 +233,23 @@ def test_facts_about_submissions_are_not_open_to_correction(
         assert getattr(after, name) == getattr(before, name)
 
 
+def test_what_the_handbook_keeps_for_itself_cannot_be_typed(
+    sync, type_into, vault_root: Path
+):
+    sync()
+    before = {title: _item(vault_root, title) for title in ("Ordinary Numbers", "Math")}
+    for note in (NUMBERS, "Algorithms/math.md"):
+        type_into(note, "aliases: []", "submissions: []\ncreated_at: 2001-01-01")
+
+    vault = load_vault(vault_root)
+
+    assert vault.warnings == []
+    after = {item.title: item for item in vault.items}
+    assert after["Math"].created_at == before["Math"].created_at
+    numbers = after["Ordinary Numbers"]
+    assert numbers.submissions == before["Ordinary Numbers"].submissions != []
+
+
 @pytest.mark.parametrize(
     "old, new",
     [
