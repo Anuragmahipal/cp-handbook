@@ -3,8 +3,12 @@
 > A record of why this part is the way it is, written while it was built.
 > What has changed since: there is a vault loader, and a `status` somebody
 > sets in a note comes before the mastery its solve count implies
-> (`handbook.evolution.review_status`). Only solved problems count as solves.
-> The log itself works as described here.
+> (`handbook.evolution.review_status`). Only solved problems count as solves,
+> and so towards mastery. A mistake never gets past `DUE`, because making it
+> again is no progress. A status can go down again, when a solution fails the
+> system tests, say, and that's recorded as one more change. An attempt has an
+> event id of its own (`attempted:…`), since the same submission may still be
+> accepted. Apart from that, the log works as described here.
 
 ## Where this sits
 

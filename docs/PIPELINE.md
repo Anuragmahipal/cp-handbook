@@ -22,8 +22,9 @@ subcommand contains business logic of its own.
   under `$XDG_CONFIG_HOME` or `%APPDATA%` where those are set.
 
 Three settings are read: `[vault] path`, `[codeforces] handle` and `[git]
-auto_commit`. Whatever else is in the file is kept as it is. A file that
-isn't valid TOML is reported by name, and never written over.
+auto_commit`. Only `init` writes the file. Whatever else is in it is kept
+then, except for comments. A file that isn't valid TOML is reported by
+name, and never written over.
 
 ## `cp-handbook init`
 
@@ -38,7 +39,9 @@ cp-handbook init [--handle HANDLE] [--vault PATH] [--git]
    isn't a TTY, so it never blocks a test or CI run.
 3. Creates the vault directory if it doesn't exist
    (`ensure_directory`).
-4. Writes the handle and the vault path back to the settings file.
+4. Writes the handle and the vault path back to the settings file, and
+   `auto_commit = true` if it doesn't say anything about git yet. That
+   does nothing until the vault is a repository of its own.
 5. With `--git`: makes the vault a git repository of its own if it isn't
    one, writes a `.gitignore` for what a sync regenerates unless there is
    one, and commits what's already there.
@@ -53,8 +56,15 @@ cp-handbook sync [--handle HANDLE] [--count N] [--rebuild-history]
 
 Refuses (exit code 1) if `init` hasn't been run. Otherwise, delegates
 to `handbook.sync.pipeline.run_sync()` (or `run_rebuild()` if
-`--rebuild-history` is passed — see below). `run_sync()`'s stages, in
-the order the code actually executes them:
+`--rebuild-history` is passed — see below).
+
+Both start by reading everything the vault has saved in `.handbook/`. If
+one of those files is damaged — two computers and a merge conflict are
+enough — that's said, with the file's name and what to do about it, and
+nothing has been changed yet. None of them is the only place anything is
+kept, so deleting one is always a way out.
+
+`run_sync()`'s stages, in the order the code actually executes them:
 
 1. **Fetch.** `CodeforcesClient.fetch_submissions(handle, count)` gets
    every submission (accepted or not), newest first.
@@ -64,9 +74,10 @@ the order the code actually executes them:
    `SyncState` remembers the answer. If Codeforces doesn't answer, that's a
    warning, and the next sync asks again. Requests to the API are at least
    two seconds apart, as Codeforces asks.
-3. **Store every new submission** (accepted or not) into `SyncState`,
-   as a historical record. Submissions already recorded are never
-   reprocessed.
+3. **Store every submission** (accepted or not) into `SyncState`, as a
+   historical record, under its id. One that's known already is stored
+   again, because its verdict may have changed: it was still being judged
+   the last time, or it didn't survive the system tests.
 4. **Bring the problem notes up to date** (`ProblemNotes.sync()`). For each
    problem among the submissions, one of these happens:
    - It's new: a `Problem` is built from its *full* submission history, and
@@ -149,7 +160,12 @@ builds everything that's derived again:
    from submissions, so it's kept, and so are ids. A problem note that has
    gone missing is written again; that's the one thing a rebuild does that a
    sync doesn't.
-2. The evolution log is cleared, and the history replayed into it.
+2. The learning history starts over: one entry per problem, dated when it
+   was solved or else first tried, and for each topic how many problems use
+   it and where it stands by now. The steps in between that a series of
+   syncs had recorded on the way — "now used by 3 problems", an attempt at
+   something that's solved by now — can't be told from the submissions
+   afterwards, so they're gone from it.
 3. Stages 5 to 13 above run as in a sync.
 4. All of that is derived a second time, from what's on disk now, into an
    empty folder, and compared file by file with the first result. The

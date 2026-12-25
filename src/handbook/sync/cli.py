@@ -86,8 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Rebuild everything derived from the saved submission history: the "
-            "graph, the notebook and the learning history. Works offline, keeps "
-            "every note, and checks that a second run gives the same result."
+            "graph, the notebook and the learning history, which starts over "
+            "without the milestones in between. Works offline, keeps every note, "
+            "and checks that a second run gives the same result."
         ),
     )
 

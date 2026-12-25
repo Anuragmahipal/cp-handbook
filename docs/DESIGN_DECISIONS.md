@@ -255,6 +255,11 @@ adds one, `refresh()` and `edit()` only change one.
 next to theirs. A note can end up saying a little too much this way, but
 never too little.
 
+And what somebody typed can only be told from generated text as long as
+the two differ. Type `rating: 1500` before Codeforces gives the problem
+that very rating, and from then on it's a line like any generated one: if
+the rating changes again, it changes along.
+
 ## Notes are moved, never deleted
 
 **Problem.** Earlier versions left duplicates behind: two notes per
@@ -273,7 +278,8 @@ the text is added to the note that's kept first.
 quote in it, or the real Codeforces tag `*special`, gave a note that
 neither this package nor Obsidian could read.
 
-**Chosen solution.** Values are quoted by the YAML library now, and the
+**Chosen solution.** Values are written as JSON strings now, which YAML
+reads just the same whatever is in them, and the
 reader is forgiving: a property that isn't valid YAML is read as the text
 it plainly is (`title: Sum: the Return`), or else costs only itself, never
 the note. A sync also mends the lines that earlier versions got wrong.

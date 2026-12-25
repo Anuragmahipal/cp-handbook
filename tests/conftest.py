@@ -19,6 +19,13 @@ def hb(vault_root: Path) -> Handbook:
     return Handbook(root=vault_root)
 
 
+@pytest.fixture(autouse=True)
+def _wide_terminal(monkeypatch):
+    """What a command prints is one line per line, however long the path of
+    the folder is that the tests run in."""
+    monkeypatch.setattr("handbook.sync.cli.console.width", 1000)
+
+
 @pytest.fixture
 def type_into(vault_root: Path):
     """Edit a note the way its owner would: ``type_into("Problems/sum.md",

@@ -184,7 +184,8 @@ def run_rebuild(
     1. Works every problem out again from its saved metadata and the
        stored submissions, and brings its note in line -- in place, so
        nothing typed into it is touched, and no second note appears
-    2. Clears the evolution log and replays the history into it
+    2. Starts the learning history over: one entry per problem, and for
+       each topic where it stands by now, without the steps in between
     3. Rebuilds the graph, the notebook and the dashboard
     4. Derives all of that a second time and compares the two
 

@@ -102,9 +102,7 @@ def test_a_damaged_file_is_named_and_not_written_over(tmp_path: Path, capsys):
     assert path.read_text() == "[vault\npath = 1\n"
 
 
-def test_status_says_which_file_it_is(tmp_path: Path, capsys, monkeypatch):
-    monkeypatch.setattr("handbook.sync.cli.console.width", 200, raising=False)
-
+def test_status_says_which_file_it_is(tmp_path: Path, capsys):
     main(["status"], config_path=tmp_path / "settings.toml")
 
     assert "settings.toml" in capsys.readouterr().out

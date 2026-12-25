@@ -199,6 +199,27 @@ def test_solving_it_again_does_not_change_how_it_was_first_solved(
     assert "**Attempts:** 2  ·  **Time spent:** 10m" in text
 
 
+def test_a_sync_that_breaks_off_halfway_does_not_confuse_the_next_one(
+    vault_root: Path, sync, cf_submission_payload, monkeypatch
+):
+    """The notes are written by then, and what they were written from has to
+    be on record. Otherwise the new rating looks like one that was typed."""
+
+    def _break_off(*_):
+        raise KeyboardInterrupt
+
+    sync([cf_submission_payload(id=1, rating=None)])
+    with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
+        patched.setattr("handbook.sync.pipeline._derive", _break_off)
+        sync([cf_submission_payload(id=1, rating=800)])
+    assert "rating: 800" in _note(vault_root).read_text()
+
+    sync([cf_submission_payload(id=1, rating=900)])
+
+    text = _note(vault_root).read_text()
+    assert "rating: 900" in text and "800" not in text
+
+
 def test_a_sync_with_nothing_new_does_not_touch_a_single_note(
     vault_root: Path, sync, cf_submission_payload
 ):

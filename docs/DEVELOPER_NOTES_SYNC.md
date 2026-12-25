@@ -14,18 +14,16 @@ uv run cp-handbook status
 
 ## Why the pipeline is structured the way it is
 
-**Two-pass dedup, keyed differently.** A Codeforces *submission* id and
-a Codeforces *problem* are deduplicated separately, because they answer
-different questions. `SyncState.has_imported(submission_id)` answers
-"have I already looked at this exact judged attempt" — every accepted
-submission is marked imported, even the second, third, etc. AC on the
-same problem. `SyncState.has_problem(problem_key)` answers "does this
-vault already have a note for this problem" — only the *first* AC for
-a given problem ever creates a `Problem`/revision note. Conflating
-these (e.g. only tracking problem keys) would silently reprocess a
-resubmission in a new language forever; conflating them the other way
-(only tracking submission ids) would let a re-solve create a duplicate
-note.
+**Submissions and problems are kept apart, each under a key of its own.**
+A Codeforces *submission* has an id, and a *problem* has its number, and
+the two answer different questions. `SyncState` stores every submission
+under its id, so fetching the same one again replaces it instead of adding
+to it — and replacing it is wanted, because its verdict can change: it was
+still being judged, or it passes the pretests and fails the system tests.
+`SyncState.has_problem(problem_key)` answers "does this vault already have
+a note for this problem", so solving it once more, in another language,
+say, never makes a second one. What a problem's note says about attempts
+and dates is worked out from all of its submissions each time.
 
 **Everything downstream works from the vault, not from `SyncState`
 alone.** `SyncState` keeps its own serialized copy of every synced

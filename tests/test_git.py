@@ -32,7 +32,6 @@ def _own_git_settings(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "gitconfig").write_text(IDENTITY + "[init]\ndefaultBranch = main\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setattr("handbook.sync.cli.console.width", 300, raising=False)
 
 
 def _run(folder: Path, *arguments: str) -> str:
@@ -457,7 +456,7 @@ def test_while_something_else_is_under_way(synced: Path, cli, capsys, name: str)
     _assert_not_committed(cli, synced, capsys, "is under way")
 
 
-def test_without_a_name(synced: Path, cli, capsys, tmp_path: Path, monkeypatch):
+def test_without_a_name(synced: Path, cli, capsys, tmp_path: Path):
     (tmp_path / "gitconfig").write_text("[user]\nuseConfigOnly = true\n")
     index = (synced / ".git/index").read_bytes()
 

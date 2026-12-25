@@ -100,8 +100,8 @@ handle = "your_handle"
 auto_commit = true
 ```
 
-These are all the settings there are. Anything else in the file is left
-alone.
+These are all the settings there are. Anything else in the file stays,
+except for comments: `init` writes the file anew.
 
 ## Quick start
 
@@ -153,9 +153,9 @@ in whichever note it belongs — and find it in the notebook after
 the next sync
 ```
 
-Every step of `sync` is safe to re-run: already-imported submissions,
-already-solved problems, and already-materialized notes are never
-reprocessed or duplicated.
+Every step of `sync` is safe to re-run: no problem, contest or topic ever
+gets a second note. It also catches up with what changes later, such as a
+rating, or a verdict that wasn't in yet or didn't survive the system tests.
 
 ## Writing in the vault
 
@@ -172,6 +172,19 @@ and search:
 - **Notes of your own**, in any of the vault's folders. A file
   `Mistakes/Off by one.md` with nothing but text in it is a mistake like
   any other. A second note about something that already has one adds to it.
+- **Problems from anywhere**: write a note in `Problems/`. What it doesn't
+  say, the notebook doesn't claim, so tell it with properties:
+
+  ```yaml
+  ---
+  platform: AtCoder
+  contest: Educational DP Contest
+  index: A
+  rating: 800
+  solved: true            # or solved_at: 2026-05-01
+  algorithms: [Dynamic Programming]
+  ---
+  ```
 
 Where you and Codeforces disagree, you're right — except about what
 follows from your submissions: whether a problem is solved, how many
@@ -293,9 +306,10 @@ packages depend on each other and why they're divided this way.
   written by `sync` and `sync --rebuild-history`.
 - **Mastery has no recency decay.** `mastery_for_count()` is a fixed
   threshold table (0 solves → New, 1–2 → Learning, 3–4 → Due, 5+ →
-  Mastered) anchored to solve count, not wall-clock time. A real
+  Mastered) anchored to solve count, not wall-clock time. A mistake
+  stays due from the third time on, however often you make it. A real
   spaced-repetition scheduler is future work. A `status` you set
-  yourself overrides it.
+  yourself overrides all of this.
 - **A `Topic` has a note but no notebook page.** It's searchable and in
   the graph.
 - **The canvas server is a local dev tool, not a service.** No auth,

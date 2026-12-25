@@ -399,10 +399,9 @@ def test_asking_for_none_or_fewer_is_refused(option: list[str], number: str, cap
 
 
 def test_problems_that_look_alike_are_named(
-    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+    tmp_path: Path, cf_submission_payload, capsys
 ):
     """It used to say "see `cp-handbook status`", which never listed them."""
-    monkeypatch.setattr("handbook.sync.cli.console.width", 200, raising=False)
     config_path = tmp_path / "settings.toml"
     main(
         ["init", "--handle", "tourist", "--vault", str(tmp_path / "vault")],
@@ -446,9 +445,8 @@ def test_a_rebuild_says_which_notes_it_wrote_again(
 
 
 def test_the_link_to_the_canvas_works_with_a_space_in_the_path(
-    tmp_path: Path, capsys, monkeypatch
+    tmp_path: Path, capsys
 ):
-    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
     config_path, vault_path = tmp_path / "settings.toml", tmp_path / "my vault"
     main(
         ["init", "--handle", "tourist", "--vault", str(vault_path)],
@@ -464,11 +462,10 @@ def test_the_link_to_the_canvas_works_with_a_space_in_the_path(
 
 
 def test_nothing_typed_is_taken_for_markup(
-    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+    tmp_path: Path, cf_submission_payload, capsys
 ):
     """Rich reads `[red]` and `:bug:` as instructions, and stops at a `[/b]`
     that closes nothing -- after the sync is done, but with a traceback."""
-    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
     config_path, vault = tmp_path / "settings.toml", tmp_path / "[cp] vault"
     init = ["init", "--handle", "tourist", "--vault", str(vault)]
     main(init, config_path=config_path)
@@ -494,9 +491,8 @@ def test_nothing_typed_is_taken_for_markup(
 
 
 def test_a_damaged_file_is_named_instead_of_a_traceback(
-    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+    tmp_path: Path, cf_submission_payload, capsys
 ):
-    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
     config_path, vault = tmp_path / "settings.toml", tmp_path / "vault"
     init = ["init", "--handle", "tourist", "--vault", str(vault)]
     main(init, config_path=config_path)
