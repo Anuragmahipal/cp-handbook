@@ -66,6 +66,23 @@ def test_formatting(text: str, marked: list[tuple]):
 
 
 @pytest.mark.parametrize(
+    "typed, shown",
+    [
+        (r"$O(n \log n)$", "O(n log n)"),
+        (r"$1 \le n \leq 2 \cdot 10^5$", "1 ≤ n ≤ 2 · 10^5"),
+        (r"$$\left\lfloor x \right\rfloor \bmod p$$", "⌊ x ⌋ mod p"),
+        (r"$\frac{n}{2} + \logical$", r"\frac{n}{2} + \logical"),
+    ],
+)
+def test_simple_formulas_read_like_one_would_say_them(typed: str, shown: str):
+    assert _marked(typed) == [(shown, E.INLINE_CODE, None)]
+
+
+def test_code_is_not_a_formula():
+    assert _marked(r"`O(n \log n)`") == [(r"O(n \log n)", E.INLINE_CODE, None)]
+
+
+@pytest.mark.parametrize(
     "text, shown, target",
     [
         ("[[Binary Search]]", "Binary Search", "algo-1"),

@@ -40,6 +40,44 @@ _COMMENT = re.compile(r"<!--.*?-->|%%.*?%%", re.DOTALL)
 _MATH = re.compile(
     r"\$\$(?P<block>.+?)\$\$|\$(?!\s)(?P<text>[^$\n]+?)(?<!\s)\$(?!\d)", re.DOTALL
 )
+_TEX_COMMAND = re.compile(r"\\(?P<name>[a-zA-Z]+)")
+_TEX_SYMBOLS = {
+    "log": "log",
+    "min": "min",
+    "max": "max",
+    "gcd": "gcd",
+    "mod": "mod",
+    "bmod": "mod",
+    "cdot": "·",
+    "times": "×",
+    "sqrt": "√",
+    "sum": "∑",
+    "prod": "∏",
+    "oplus": "⊕",
+    "le": "≤",
+    "leq": "≤",
+    "ge": "≥",
+    "geq": "≥",
+    "ne": "≠",
+    "neq": "≠",
+    "approx": "≈",
+    "lfloor": "⌊",
+    "rfloor": "⌋",
+    "lceil": "⌈",
+    "rceil": "⌉",
+    "left": "",
+    "right": "",
+    "in": "∈",
+    "to": "→",
+    "infty": "∞",
+    "dots": "…",
+    "ldots": "…",
+    "cdots": "…",
+}
+"""The LaTeX that notes on complexity and constraints are full of, by the
+characters it stands for. The notebook can't typeset a formula, but
+``O(n log n)`` doesn't need it. Any other command is shown as typed."""
+
 _HIGHLIGHT = re.compile(r"==(?=\S)(?P<text>.+?)(?<=\S)==")
 _WEB_ADDRESS = re.compile(r"(https?://[^\s<>\]\"']*[^\s<>\]\"'.,;:!?)])")
 _EMBED = re.compile(r"!" + WIKILINK.pattern)
@@ -259,8 +297,10 @@ def _spans(
             link = None
         elif token.type in ("softbreak", "hardbreak"):
             add("\n")
-        elif token.type in ("code_inline", "math"):
+        elif token.type == "code_inline":
             add(token.content, Emphasis.INLINE_CODE)
+        elif token.type == "math":
+            add(_without_tex(token.content), Emphasis.INLINE_CODE)
         elif token.type == "highlight":
             add(token.content, Emphasis.HIGHLIGHT)
         elif token.type == "wikilink":
@@ -270,6 +310,12 @@ def _spans(
         elif token.content:
             add(token.content)
     return tuple(_with_web_addresses(_merged(spans)))
+
+
+def _without_tex(formula: str) -> str:
+    return _TEX_COMMAND.sub(
+        lambda command: _TEX_SYMBOLS.get(command["name"], command[0]), formula
+    )
 
 
 def _with_web_addresses(spans: Iterable[Span]) -> Iterator[Span]:
