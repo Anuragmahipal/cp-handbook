@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from handbook.evolution.log import EvolutionLog
-from handbook.graph import KnowledgeGraph
+from handbook.graph import KnowledgeGraph, Node
 from handbook.learning.enums import ReviewStatus
 from handbook.models import KnowledgeStatus, Mistake, Problem
 from handbook.models.base import KnowledgeItem
@@ -120,20 +120,25 @@ def review_queue(
 # -- mistakes ----------------------------------------------------------------------
 
 
-def times_made(mistake: Mistake, graph: KnowledgeGraph) -> int:
-    """How often a mistake was made: the number of problems it's linked to,
-    from either side, or the number its own note gives if that's higher.
-    """
+def made_in(mistake: Mistake, graph: KnowledgeGraph) -> list[Node]:
+    """The problems a mistake was made in: every one it's linked to, from
+    either side, in order of title."""
     if graph.get(mistake.id) is None:
-        return 0
+        return []
     problems = {
-        node.id
+        node.id: node
         for edge, node in graph.related(mistake.id)
         if edge.provenance == "field:mistakes"
         or (edge.source == mistake.id and edge.provenance == "field:related_problems")
     }
+    return sorted(problems.values(), key=lambda node: (node.title.lower(), node.id))
+
+
+def times_made(mistake: Mistake, graph: KnowledgeGraph) -> int:
+    """How often a mistake was made: the number of problems it was made in,
+    or the number its own note gives if that's higher."""
     counted_by_hand = mistake.occurrences if mistake.occurrences > 1 else 0
-    return max(len(problems), counted_by_hand)
+    return max(len(made_in(mistake, graph)), counted_by_hand)
 
 
 @dataclass(frozen=True, slots=True)

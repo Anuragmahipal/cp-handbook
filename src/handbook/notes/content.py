@@ -73,7 +73,7 @@ _QUERIES = Section("Live Cross-References (Dataview)")
 _FOOTER = Section("Metadata")
 _NOTES = Section("Notes", text="notes", marker="notes")
 
-_SECTIONS: dict[type[KnowledgeItem], tuple[Section, ...]] = {
+NOTE_SECTIONS: dict[type[KnowledgeItem], tuple[Section, ...]] = {
     Algorithm: (
         Section(
             "Quick Facts",
@@ -148,7 +148,7 @@ _SECTIONS: dict[type[KnowledgeItem], tuple[Section, ...]] = {
     ),
 }
 
-_REVISION_NOTE_SECTIONS = (
+REVISION_NOTE_SECTIONS = (
     Section("Problem"),
     Section("Recognition"),
     Section("Mistake"),
@@ -218,7 +218,7 @@ def _layout(kind: type[KnowledgeItem]) -> _Layout:
         for name, info in kind.model_fields.items()
         if info.annotation == list[Relation]
     )
-    return _described(_SECTIONS[kind], links, split_frontmatter(blank)[1])
+    return _described(NOTE_SECTIONS[kind], links, split_frontmatter(blank)[1])
 
 
 @cache
@@ -230,7 +230,7 @@ def _revision_note_layout() -> _Layout:
         url="-",
         rating=None,
     )
-    return _described(_REVISION_NOTE_SECTIONS, frozenset(), blank)
+    return _described(REVISION_NOTE_SECTIONS, frozenset(), blank)
 
 
 def _described(
@@ -472,14 +472,14 @@ class _Reader:
         label = _LABEL.match(line)
         if label is not None and label["label"] in self._layout.labels:
             return True
-        return self._layout.sections is _REVISION_NOTE_SECTIONS and (
+        return self._layout.sections is REVISION_NOTE_SECTIONS and (
             line.startswith(_REVISION_NOTE_FACTS)
             or re.match(r"\d+ failed attempts? before AC", line) is not None
         )
 
     def _keep_extra(self, lines: list[str]) -> None:
         text = "\n".join(line for line in lines if line.strip() != "---").strip()
-        if self._layout.sections is _REVISION_NOTE_SECTIONS:
+        if self._layout.sections is REVISION_NOTE_SECTIONS:
             text = self._typed(text.split("\n"), marked=False)
         if text:
             self._extra.append(re.sub(r"\n{3,}", "\n\n", text))
@@ -506,9 +506,9 @@ PROSE_FIELDS = (
 
 def section_title(kind: type[KnowledgeItem], name: str) -> str:
     """What a note calls the part of it that holds the field ``name``."""
-    sections = _SECTIONS[kind]
+    sections = NOTE_SECTIONS[kind]
     if kind is Problem:
-        sections += _REVISION_NOTE_SECTIONS
+        sections += REVISION_NOTE_SECTIONS
     for section in sections:
         if name in (section.text, section.bullets, *section.lists.values()):
             return section.title
@@ -524,6 +524,26 @@ def prose_in(item: KnowledgeItem) -> dict[str, str]:
         if text:
             written[name] = text
     return written
+
+
+# -- writing between a section's markers ---------------------------------------------
+
+
+def has_markers(body: str, marker: str) -> bool:
+    """Does the note still have both comments called ``marker``?"""
+    return any(island["name"] == marker for island in _ISLAND.finditer(body))
+
+
+def put_between_markers(body: str, marker: str, text: str) -> str:
+    """``body`` with ``text`` in place of whatever is between the comments
+    called ``marker``. Every line gets the ``> `` theirs start with, if
+    they're in a callout."""
+    island = next(i for i in _ISLAND.finditer(body) if i["name"] == marker)
+    line = body[body.rfind("\n", 0, island.start()) + 1 : island.start()]
+    quote = line[: len(line) - len(line.lstrip("> "))]
+    lines = [f"{quote}{line}" if line else quote.rstrip() for line in text.split("\n")]
+    start, end = island.span("text")
+    return "\n".join([body[:start], *lines, f"{quote}{body[end:]}"])
 
 
 # -- small pieces -------------------------------------------------------------------

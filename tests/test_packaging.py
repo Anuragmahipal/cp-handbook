@@ -6,6 +6,7 @@ exists in the checkout, and the templates weren't in the wheel at all.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -15,6 +16,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 _CHECKOUT = Path(__file__).resolve().parents[1]
 
@@ -119,6 +122,37 @@ def test_a_checkout_goes_on_with_the_settings_it_has(run_from, tmp_path: Path):
     assert (vault / "Problems" / "sample-problem.md").exists()
     assert settings.read_bytes() == before
     assert not (tmp_path / "home" / ".config").exists()
+
+
+def test_the_installed_mcp_server_finds_the_vault_by_itself(
+    installed: Path, run_from, tmp_path: Path
+):
+    run = run_from(installed)
+    run("init", "--handle", "tourist", "--vault", str(tmp_path / "vault"))
+    run("sync")
+
+    async def _search() -> list[dict]:
+        server = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "mcp_server.server"],
+            env={"HOME": str(tmp_path / "home"), "PYTHONPATH": str(installed)},
+            cwd=tmp_path / "elsewhere",
+        )
+        async with stdio_client(server) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            result = await session.call_tool("search_notes", {"query": "sample"})
+            return result.structuredContent["hits"]
+
+    hits = asyncio.run(_search())
+
+    assert hits[0]["note"] == "Problems/sample-problem.md"
+
+
+def test_both_commands_are_installed(installed: Path):
+    (scripts,) = installed.glob("*.dist-info/entry_points.txt")
+
+    commands = {line.split(" = ")[0] for line in scripts.read_text().splitlines()}
+    assert {"cp-handbook", "cp-handbook-mcp"} <= commands
 
 
 def test_nothing_personal_is_in_the_package(installed: Path):

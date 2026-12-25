@@ -3,9 +3,10 @@
 ::
 
     vault = load_vault(vault_root)
-    vault.items       # every problem, algorithm, contest, ...
-    vault.notes       # the note each of them is written in, by item id
-    vault.warnings    # notes that couldn't be read, or only in part
+    vault.items           # every problem, algorithm, contest, ...
+    vault.notes           # the note each of them is written in, by item id
+    vault.revision_notes  # the same for the revision notes of problems
+    vault.warnings        # notes that couldn't be read, or only in part
 
 Three things come together here:
 
@@ -69,6 +70,7 @@ class Vault:
     items: list[KnowledgeItem] = field(default_factory=list)
     notes: dict[str, Note] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    revision_notes: dict[str, Note] = field(default_factory=dict)
 
     @property
     def problems(self) -> list[Problem]:
@@ -101,6 +103,7 @@ class _Loader:
             for item in [*state.known_items(), *materialized.known_items()]
         }
         self._homes: dict[str, Note] = {}
+        self._revision_notes: dict[str, Note] = {}
         self._second_notes: list[tuple[str, Note, Content]] = []
         self._warnings: list[str] = []
         self._by_name: dict[tuple[str, str], str] = {}
@@ -128,7 +131,12 @@ class _Loader:
             self._warn(note, [*note.problems, *content.problems])
         self._add_revision_notes()
         items = [self._without_provenance(item) for item in self._items.values()]
-        return Vault(_with_links_from_prose(items), self._homes, self._warnings)
+        return Vault(
+            items=_with_links_from_prose(items),
+            notes=self._homes,
+            warnings=self._warnings,
+            revision_notes=self._revision_notes,
+        )
 
     def _warn(self, note: Note, problems: list[str]) -> None:
         self._warnings += [f"{note.relative_path}: {problem}" for problem in problems]
@@ -231,6 +239,7 @@ class _Loader:
                 nowhere = "there's no problem by that name, so it isn't in the notebook"
                 self._warn(note, [nowhere])
                 continue
+            self._revision_notes.setdefault(item_id, note)
             values = content.values
             if not isinstance(self._items[item_id], Problem):
                 text = "\n\n".join(value for value in values.values() if value)

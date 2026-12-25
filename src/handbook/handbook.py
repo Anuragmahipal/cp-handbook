@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -171,12 +171,23 @@ class Handbook:
             stored, note.encode(content), path=path, new_path=new_path
         )
 
+    def edit(self, path: Path, change: Callable[[Note], str]) -> Note:
+        """Rewrite an existing note with what ``change`` makes of it.
+
+        The note is read again right before, so whatever was typed into it
+        a second ago is there. If ``change`` raises, the file stays as it
+        is. Returns the note as it is then.
+        """
+        note = read_note(path, self.root)
+        self._storage.overwrite(path, note.encode(change(note)))
+        return read_note(path, self.root)
+
     def append(self, note: Note, text: str) -> Note:
         """Add ``text`` at the end of an existing note. Returns the note as
         it is then."""
-        content = f"{note.text.rstrip()}\n\n{text.strip()}\n"
-        self._storage.overwrite(note.path, note.encode(content))
-        return read_note(note.path, self.root)
+        return self.edit(
+            note.path, lambda now: f"{now.text.rstrip()}\n\n{text.strip()}\n"
+        )
 
     def typed_into(self, note: Note, item: KnowledgeItem) -> list[str]:
         """Every line of ``note`` that a person typed or changed, given that
