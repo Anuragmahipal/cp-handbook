@@ -287,7 +287,7 @@ src/handbook/
     git.py            committing the vault
 src/mcp_server/       the MCP server
 examples/             checked-in LIR fixtures used by golden tests
-tests/                about 2,100 tests in 90 files
+tests/                about 2,200 tests in 91 files
 docs/                 the documentation
 config/settings.toml  vault path, Codeforces handle, git auto-commit
 ```

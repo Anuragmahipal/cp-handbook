@@ -1,6 +1,6 @@
 # Testing
 
-About 2,100 tests in 90 files (`tests/`), run with `uv run pytest -q` in
+About 2,200 tests in 91 files (`tests/`), run with `uv run pytest -q` in
 well under a minute. `uv run ruff check src tests` lints alongside it and
 has to come back clean. This document describes the testing philosophy
 actually practiced in this codebase and what each recurring class of test
@@ -12,7 +12,7 @@ trip over.
 
 ## Philosophy
 
-Three habits show up consistently across every subsystem, independent
+Four habits show up consistently across every subsystem, independent
 of which chunk built it:
 
 1. **Every module is tested in isolation first, against a
