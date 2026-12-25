@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from handbook.graph import GraphBuilder
 from handbook.learning.compiler import KnowledgeCompiler
 from handbook.learning.enums import CalloutKind
@@ -12,6 +14,7 @@ from handbook.models import (
     Platform,
     Problem,
     ProblemSource,
+    Submission,
 )
 
 
@@ -130,6 +133,62 @@ def test_single_attempt_produces_no_attempt_history_callout():
     result = KnowledgeCompiler(graph).compile(problem)
 
     assert "Mistakes" not in _headings(result.page)
+
+
+@pytest.mark.parametrize(
+    "verdicts, overview, history",
+    [
+        (["OK"], "Solved in 1 attempt(s).", None),
+        (["WA", "OK"], "Solved in 2 attempt(s).", "Took 2 attempts before solving."),
+        (["OK", "OK"], "Solved in 1 attempt(s).", None),
+        (
+            ["WA", "OK", "WA", "OK"],
+            "Solved in 2 attempt(s).",
+            "Took 2 attempts before solving.",
+        ),
+        (
+            ["WA", "TLE"],
+            "Not yet solved (2 attempt(s) so far).",
+            "2 attempts so far, and not solved yet.",
+        ),
+    ],
+)
+def test_attempts_are_counted_up_to_the_one_that_solved_it(
+    verdicts: list[str], overview: str, history: str | None
+):
+    """A problem that wasn't solved yet said it "took 2 attempts before
+    solving", and submitting a solution once more counted as another."""
+    problem = Problem(
+        title="P",
+        platform=Platform.CODEFORCES,
+        contest="1",
+        index="A",
+        submissions=[
+            Submission(
+                id=n,
+                problem_key="1A",
+                contest_id=1,
+                creation_time_seconds=1_700_000_000 + n,
+                verdict=verdict,
+                programming_language="C++",
+                time_consumed_ms=30,
+                memory_consumed_bytes=1000,
+                passed_test_count=1,
+            )
+            for n, verdict in enumerate(verdicts)
+        ],
+    )
+
+    page = KnowledgeCompiler(GraphBuilder([problem]).build()).compile(problem).page
+
+    sections = {s.heading.as_plain_text(): s.blocks for s in page.sections}
+    assert overview in sections["Overview"][0].content.as_plain_text()
+    said = [
+        block.content.as_plain_text()
+        for callout in sections.get("Mistakes", ())
+        for block in callout.body
+    ]
+    assert said == ([history] if history else [])
 
 
 def test_mistakes_section_merges_authored_and_backlinked_relations():

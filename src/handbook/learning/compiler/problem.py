@@ -24,7 +24,7 @@ Patterns Used           ``Problem.patterns`` (graph)
 Mistakes                ``Problem.mistakes`` merged with every
                         ``Mistake.related_problems`` backlink (graph), plus
                         a mechanical "N attempts before solving" callout
-                        when ``attempts > 1``
+                        if it took more than one
 Prerequisites           ``KnowledgeItem.prerequisites`` (graph)
 See Also                ``KnowledgeItem.related_items``, both ways (graph)
 ======================  =======================================================
@@ -121,15 +121,17 @@ class ProblemCompiler(Compiler[Problem]):
             warnings.append("no patterns recorded in the graph.")
 
         mistake_blocks = []
-        if item.attempts > 1:
-            plural = "attempt" if item.attempts == 1 else "attempts"
+        tries = _tries(item)
+        if tries > 1:
+            took = f"Took {tries} attempts before solving."
+            still_open = f"{tries} attempts so far, and not solved yet."
             mistake_blocks.append(
                 bulleted_callout(
                     item,
                     "block:attempt-history",
                     kind=CalloutKind.MISTAKE,
                     title="Attempt History",
-                    lines=[f"Took {item.attempts} {plural} before solving."],
+                    lines=[took if item.solved else still_open],
                 )
             )
         mistake_pairs = merge_pairs(
@@ -183,6 +185,15 @@ _UNSAID = "?"
 """The contest and index of a problem somebody wrote down without them."""
 
 
+def _tries(item: Problem) -> int:
+    """How many attempts it took, or has taken so far. ``Problem.attempts``
+    also counts what was submitted after it was solved."""
+    for number, submission in enumerate(item.submissions, start=1):
+        if submission.accepted:
+            return number
+    return item.attempts
+
+
 def _overview_text(item: Problem) -> str:
     parts = [item.platform.value]
     if item.contest != _UNSAID:
@@ -195,7 +206,7 @@ def _overview_text(item: Problem) -> str:
     headline = " · ".join(parts) + "."
 
     if item.solved:
-        status = f"Solved in {item.attempts} attempt(s)."
+        status = f"Solved in {_tries(item)} attempt(s)."
     else:
         status = f"Not yet solved ({item.attempts} attempt(s) so far)."
     if item.time_spent_minutes is not None:
