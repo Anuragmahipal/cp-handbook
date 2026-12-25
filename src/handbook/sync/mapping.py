@@ -12,11 +12,28 @@ was attempted, a human-readable name for a tag -- is derived here.
 
 from __future__ import annotations
 
+from uuid import UUID, uuid5
+
 from handbook.models import Contest, Problem, Submission
 from handbook.models.enums import ContestType
 from handbook.sync.codeforces import CFContest
 from handbook.models.enums import Difficulty, Platform, ProblemSource
 from handbook.sync.codeforces import CFSubmission
+
+_ID_NAMESPACE = UUID("0b9f3c52-7f0e-4c0b-9a57-3f1d2c6e8a41")
+"""Distinct from every other package's namespace UUID, for the reason
+given in ``handbook.evolution.engine``."""
+
+
+def problem_id(problem_key: str) -> str:
+    """The id of the ``Problem`` for ``problem_key``.
+
+    Derived, not random: importing the same problem again -- after the
+    state file was lost, say -- gives it the id everything else already
+    knows it by.
+    """
+    return str(uuid5(_ID_NAMESPACE, f"codeforces:{problem_key}"))
+
 
 # -- difficulty ---------------------------------------------------------
 
@@ -207,6 +224,7 @@ def build_problem_item(
     all_subs.sort(key=lambda s: s.creation_time_seconds)
 
     return Problem(
+        id=problem_id(problem.problem_key),
         title=problem.name,
         platform=Platform.CODEFORCES,
         contest=contest_name,

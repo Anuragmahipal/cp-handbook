@@ -13,9 +13,11 @@ import sys
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from handbook.canvas import run_server
+from handbook.models import Problem
 from handbook.renderers.canvas_renderer import CanvasRenderer
 from handbook.sync.codeforces import (
     CodeforcesAPIError,
@@ -65,8 +67,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--rebuild-history",
         action="store_true",
         help=(
-            "Delete all derived state and rebuild from stored submission history. "
-            "Useful for recovering from corruption or verifying determinism."
+            "Rebuild everything derived from the saved submission history: the "
+            "graph, the notebook and the learning history. Works offline, keeps "
+            "every note, and checks that a second run gives the same result."
         ),
     )
 
@@ -231,13 +234,18 @@ def _print_report(report: SyncReport) -> None:
         table.add_column("Revision note")
         for synced in report.imported:
             table.add_row(
-                synced.item.title,
+                escape(synced.item.title),
                 str(synced.item.rating) if synced.item.rating is not None else "\u2014",
                 str(synced.note_paths.markdown_path),
             )
         console.print(table)
     else:
         console.print("No new problems to import.")
+
+    if report.updated:
+        console.print(f"Updated: {_titles(report.updated)}")
+    _print_repairs(report.repaired)
+    _print_warnings(report.warnings)
 
     if report.duplicate_report is not None and not report.duplicate_report.is_empty():
         console.print(
@@ -260,8 +268,7 @@ def _print_report(report: SyncReport) -> None:
             )
         )
     if report.materialization is not None and report.materialization.warnings:
-        for warning in report.materialization.warnings:
-            console.print(f"[yellow]\u26a0 {warning}[/yellow]")
+        _print_warnings(report.materialization.warnings)
 
     if report.notebook_site is not None and report.notebook_site.pages:
         console.print(
@@ -283,6 +290,45 @@ def _print_report(report: SyncReport) -> None:
         f"\n[bold]{report.total_known_problems}[/bold] known problems  \u00b7  "
         f"graph: {report.graph_node_count} nodes / {report.graph_edge_count} edges"
     )
+
+
+def _print_rebuild_report(report: RebuildReport) -> None:
+    console.print(
+        f"Rebuilt [bold]{report.problems_rebuilt}[/bold] problems "
+        f"({report.solved_problems} solved, {report.unsolved_problems} unsolved) "
+        f"from {report.total_submissions} submissions."
+    )
+    _print_repairs(report.repaired)
+    _print_warnings(report.warnings)
+    if report.deterministic:
+        console.print("Checked: rebuilding a second time gives the same result.")
+    else:
+        console.print(
+            "[yellow]\u26a0 Rebuilding a second time gave a different result. "
+            "That's a bug in cp-handbook; your notes are fine.[/yellow]"
+        )
+    console.print(
+        f"\ngraph: {report.graph_node_count} nodes / {report.graph_edge_count} edges"
+    )
+
+
+def _print_repairs(repaired: list[Problem]) -> None:
+    if repaired:
+        console.print(
+            "[green]\u2713[/green] Got back the names, ratings and tags an earlier "
+            f"rebuild had removed: {_titles(repaired)}"
+        )
+
+
+def _print_warnings(warnings: list[str]) -> None:
+    for warning in warnings:
+        console.print(f"[yellow]\u26a0 {escape(warning)}[/yellow]")
+
+
+def _titles(problems: list[Problem], *, limit: int = 5) -> str:
+    shown = ", ".join(escape(problem.title) for problem in problems[:limit])
+    rest = len(problems) - limit
+    return f"{shown} and {rest} more" if rest > 0 else shown
 
 
 def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> int:

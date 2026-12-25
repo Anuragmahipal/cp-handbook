@@ -7,7 +7,10 @@ Tracks three things, all scoped to one vault:
    a duplicate note for the same submission.
 2. Every previously-synced ``Problem``, serialized in full -- so the
    knowledge graph can be rebuilt over *everything* known so far on
-   each run, not just this run's new items.
+   each run, not just this run's new items. Each one is kept exactly as
+   its Markdown note was last written from it, which is what lets a later
+   run tell generated text from typed text (see
+   :mod:`handbook.notes.refresh`).
 3. Every ``Submission`` record (accepted or not) -- the raw historical
    data from which all derived facts (attempt counts, solve times,
    streaks) are computed.
@@ -21,6 +24,7 @@ storage's own bookkeeping.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -101,6 +105,14 @@ class SyncState:
         subs = [Submission.from_dict(d) for d in self._submissions_by_id.values()]
         return sorted(subs, key=lambda s: s.creation_time_seconds)
 
+    def submissions_by_problem(self) -> dict[str, list[Submission]]:
+        """Every stored submission, grouped by problem key, each group in
+        chronological order."""
+        grouped: dict[str, list[Submission]] = defaultdict(list)
+        for submission in self.all_submissions():
+            grouped[submission.problem_key].append(submission)
+        return dict(grouped)
+
     def submissions_for_problem(self, problem_key: str) -> list[Submission]:
         """All submissions for a specific problem, in chronological order."""
         return [
@@ -112,16 +124,27 @@ class SyncState:
         return problem_key in self._items_by_problem_key
 
     def remember_problem(self, problem_key: str, item: Problem) -> None:
-        """Serialize ``item`` so the graph can be rebuilt later."""
+        """Serialize ``item`` so the graph can be rebuilt later. ``item``
+        must be what the problem's note was just written from."""
         self._items_by_problem_key[problem_key] = item.model_dump(mode="json")
+
+    def saved_problem(self, problem_key: str) -> Problem | None:
+        """The problem as its note was last written -- unlike
+        :meth:`known_items`, without the submissions that came in since."""
+        raw = self._items_by_problem_key.get(problem_key)
+        return Problem.model_validate(raw) if raw is not None else None
+
+    def problem_keys(self) -> list[str]:
+        return list(self._items_by_problem_key)
 
     def known_items(self) -> list[KnowledgeItem]:
         """Rehydrate every remembered problem into a :class:`Problem`."""
+        submissions = self.submissions_by_problem()
         result: list[KnowledgeItem] = []
         for key, raw in self._items_by_problem_key.items():
             try:
                 # Rehydrate submissions from the separate submission store
-                subs = self.submissions_for_problem(key)
+                subs = submissions.get(key)
                 raw_with_subs = dict(raw)
                 if subs:
                     raw_with_subs["submissions"] = [s.to_dict() for s in subs]
@@ -131,18 +154,15 @@ class SyncState:
                 continue
         return result
 
-    def clear_derived_state(self) -> None:
-        """Clear all derived state (problem items, imported IDs) while
-        preserving the raw submission history.
+    def recount_imported(self) -> None:
+        """Make the set of imported submission ids match the submissions
+        that are actually stored.
 
-        Used by ``--rebuild-history`` to replay all submissions from
-        scratch without re-fetching from Codeforces.
+        Used by ``--rebuild-history``. An id without a stored record (from
+        a version that only kept ids, or a damaged file) is forgotten, so
+        the next sync fetches that submission again.
         """
-        self._items_by_problem_key.clear()
-        self._imported_submission_ids.clear()
-        # Re-populate imported IDs from stored submissions
-        for sub_id in self._submissions_by_id:
-            self._imported_submission_ids.add(sub_id)
+        self._imported_submission_ids = set(self._submissions_by_id)
 
     def problem_count(self) -> int:
         return len(self._items_by_problem_key)

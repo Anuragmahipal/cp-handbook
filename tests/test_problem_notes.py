@@ -1,0 +1,326 @@
+"""Tests for handbook.sync.problems: how a problem's note keeps up with
+Codeforces, and how a note that already exists is found again."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from handbook.notes import read_note
+from handbook.sync.pipeline import run_sync
+from handbook.sync.problems import problem_key_of
+from handbook.sync.state import SyncState
+
+APPROACH = "Write your approach here -- what was the key insight?"
+
+
+@pytest.fixture
+def sync(vault_root: Path, codeforces):
+    def _sync(submissions: list[dict], **kwargs):
+        client = codeforces(submissions)
+        return run_sync("someone", vault_root=vault_root, client=client, **kwargs)
+
+    return _sync
+
+
+def _note(vault_root: Path, name: str = "sample-problem.md") -> Path:
+    return vault_root / "Problems" / name
+
+
+def _type_into(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+# -- facts that arrive later -------------------------------------------------
+
+
+def test_a_rating_and_tags_assigned_after_the_round_reach_the_note(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """Straight after a round, a problem has neither. Codeforces adds both
+    later, and the note used to stay without them for good."""
+    sync([cf_submission_payload(id=1, rating=None, tags=())])
+    _type_into(_note(vault_root), APPROACH, "Sort first.")
+
+    report = sync([cf_submission_payload(id=1, rating=1700, tags=("greedy",))])
+
+    text = _note(vault_root).read_text()
+    assert "rating: 1700" in text
+    assert "**Rating:** 1700" in text
+    assert "> - **Greedy**" in text
+    assert "Sort first." in text
+    assert [p.title for p in report.updated] == ["Sample Problem"]
+
+
+def test_a_corrected_rating_is_not_corrected_back(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    _type_into(_note(vault_root), "rating: null", "rating: 1500")
+
+    sync([cf_submission_payload(id=1, rating=1700)])
+    sync([cf_submission_payload(id=1, rating=1800)])
+
+    assert "rating: 1500" in _note(vault_root).read_text()
+
+
+def test_codeforces_forgetting_a_rating_is_not_news(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=1700, tags=("greedy",))])
+
+    report = sync([cf_submission_payload(id=1, rating=None, tags=())])
+
+    assert "rating: 1700" in _note(vault_root).read_text()
+    assert report.updated == []
+
+
+def test_solving_a_problem_at_last_updates_its_note_and_adds_a_revision_note(
+    vault_root: Path, sync, cf_submission_payload
+):
+    failed = cf_submission_payload(
+        id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+    )
+    solved = cf_submission_payload(
+        id=2, creation_time=1_700_100_000, participant_type="PRACTICE"
+    )
+    first = sync([failed])
+    assert first.imported == []
+    assert "❌ Unsolved" in _note(vault_root).read_text()
+
+    report = sync([failed, solved])
+
+    text = _note(vault_root).read_text()
+    assert "✅ Solved  ·  **Attempts:** 2" in text
+    assert "solved: true" in text
+    assert 'source: "Practice"' in text
+    assert [s.item.title for s in report.imported] == ["Sample Problem"]
+    assert (vault_root / "Revision Notes" / "sample-problem.md").exists()
+    assert len(list((vault_root / "Problems").iterdir())) == 1
+
+
+def test_solving_it_again_does_not_change_how_it_was_first_solved(
+    vault_root: Path, sync, cf_submission_payload
+):
+    in_the_round = cf_submission_payload(id=1, relative_time=600)
+    years_later = cf_submission_payload(
+        id=2,
+        creation_time=1_790_000_000,
+        participant_type="PRACTICE",
+        relative_time=2**31 - 1,
+    )
+    sync([in_the_round])
+
+    sync([in_the_round, years_later], count=1)  # only the newest is fetched
+
+    text = _note(vault_root).read_text()
+    assert 'source: "Contest"' in text
+    assert "**Attempts:** 2  ·  **Time spent:** 10m" in text
+
+
+def test_a_sync_with_nothing_new_does_not_touch_a_single_note(
+    vault_root: Path, sync, cf_submission_payload
+):
+    submissions = [cf_submission_payload(id=1), cf_submission_payload(id=2, index="B")]
+    sync(submissions)
+    before = {p: p.stat().st_mtime_ns for p in vault_root.rglob("*.md")}
+
+    sync(submissions)
+
+    assert {p: p.stat().st_mtime_ns for p in vault_root.rglob("*.md")} == before
+
+
+# -- two problems, one title ----------------------------------------------------
+
+
+def test_two_problems_with_the_same_title_keep_their_own_notes(
+    vault_root: Path, sync, cf_submission_payload
+):
+    submissions = [
+        cf_submission_payload(id=1, contest_id=1, name="Sum", rating=None),
+        cf_submission_payload(
+            id=2, contest_id=2, name="Sum", rating=None, creation_time=1_700_000_001
+        ),
+    ]
+    sync(submissions)
+    names = {p.name for p in (vault_root / "Problems").iterdir()}
+    assert names == {"sum.md", "sum-cf-2a.md"}
+
+    for submission in submissions:
+        submission["problem"]["rating"] = 900
+    sync(submissions)
+
+    assert {p.name for p in (vault_root / "Problems").iterdir()} == names
+    assert all("rating: 900" in _note(vault_root, name).read_text() for name in names)
+
+
+def test_a_title_that_is_only_symbols_still_gets_a_note(
+    vault_root: Path, sync, cf_submission_payload
+):
+    report = sync([cf_submission_payload(id=1, name="<<<")])
+
+    assert report.warnings == []
+    assert [p.name for p in (vault_root / "Problems").iterdir()] == ["cf-1000a.md"]
+
+
+def test_running_out_of_free_names_costs_the_note_not_the_sync(
+    vault_root: Path, sync, cf_submission_payload
+):
+    folder = vault_root / "Problems"
+    folder.mkdir(parents=True)
+    for name in ("sum.md", "sum-cf-1000a.md"):
+        (folder / name).write_text("platform: none of your business")
+
+    report = sync([cf_submission_payload(id=1, name="Sum")])
+
+    assert report.total_known_problems == 1
+    assert len(report.warnings) == 1 and "Sum" in report.warnings[0]
+    assert {p.read_text() for p in folder.iterdir()} == {
+        "platform: none of your business"
+    }
+
+
+# -- finding a note that's already there ----------------------------------------
+
+
+def test_a_half_edited_note_is_found_again_and_caught_up_once_it_is_whole(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    _type_into(_note(vault_root), "---\n\n# ", "\n# ")
+    half_edited = _note(vault_root).read_text()
+    shutil.rmtree(vault_root / ".handbook")
+
+    report = sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert _note(vault_root).read_text() == half_edited
+    assert report.total_known_problems == 1
+    assert len(report.warnings) == 1
+
+    _note(vault_root).write_text(half_edited.replace("\n# ", "---\n\n# ", 1))
+    sync([cf_submission_payload(id=1, rating=1700)])
+    assert "rating: 1700" in _note(vault_root).read_text()
+
+
+def test_losing_the_bookkeeping_costs_nothing(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """``.handbook`` is easy to lose: a fresh clone, a sync service that
+    skips dotfiles. The notes themselves are all still there, so the next
+    sync has to find them again instead of writing over them."""
+    submissions = [
+        cf_submission_payload(id=1, name="Sum", rating=None),
+        cf_submission_payload(id=2, name="Max", index="B"),
+    ]
+    sync(submissions)
+    _type_into(_note(vault_root, "sum.md"), APPROACH, "Prefix sums.")
+    _type_into(_note(vault_root, "max.md"), "rating: 1200", "rating: 1000")
+    revision = vault_root / "Revision Notes" / "sum.md"
+    _type_into(revision, "Describe the core idea in 1-2 lines.", "Prefix sums!")
+    before = {p: p.read_text() for p in vault_root.rglob("*.md")}
+    ids = [p.id for p in SyncState(vault_root).known_items()]
+    shutil.rmtree(vault_root / ".handbook")
+
+    sync(submissions)
+
+    assert {p: p.read_text() for p in vault_root.rglob("*.md")} == before
+    assert [p.id for p in SyncState(vault_root).known_items()] == ids
+
+
+def test_blanks_in_a_note_found_again_are_filled_in(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None, tags=())])
+    _type_into(_note(vault_root), APPROACH, "Sort first.")
+    shutil.rmtree(vault_root / ".handbook")
+
+    sync([cf_submission_payload(id=1, rating=1700, tags=("greedy",))])
+
+    text = _note(vault_root).read_text()
+    assert "rating: 1700" in text
+    assert "> - **Greedy**" in text
+    assert "Sort first." in text
+
+
+def test_a_renamed_or_moved_note_is_still_the_problems_note(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    moved = vault_root / "Problems" / "Div 2" / "Sorting practice.md"
+    moved.parent.mkdir()
+    _note(vault_root).rename(moved)
+
+    sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert "rating: 1700" in moved.read_text()
+    assert list((vault_root / "Problems").rglob("*.md")) == [moved]
+
+
+def test_a_note_copied_from_another_one_does_not_merge_two_problems(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """Duplicating a note is a natural way to start the next one -- and it
+    copies the first one's id along."""
+    first = cf_submission_payload(id=1, name="Sum")
+    sync([first])
+    copy = _note(vault_root, "Max by hand.md")
+    text = _note(vault_root, "sum.md").read_text()
+    copy.write_text(
+        text.replace('index: "A"', 'index: "B"').replace("/problem/A", "/problem/B")
+    )
+
+    sync([first, cf_submission_payload(id=2, name="Max", index="B")])
+
+    ids = [p.id for p in SyncState(vault_root).known_items()]
+    assert len(set(ids)) == 2
+    assert {p.name for p in (vault_root / "Problems").iterdir()} == {
+        "sum.md",
+        "Max by hand.md",
+    }
+
+
+def test_a_note_that_cannot_be_updated_is_left_alone_and_named(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    _type_into(_note(vault_root), "---\n\n# ", "\n# ")  # half-edited
+    before = _note(vault_root).read_text()
+
+    report = sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert _note(vault_root).read_text() == before
+    assert len(report.warnings) == 1
+    assert report.warnings[0].startswith("Problems/sample-problem.md ")
+
+    # Once it's fixed, the next sync catches up.
+    _note(vault_root).write_text(before.replace("\n# ", "---\n\n# ", 1))
+    assert sync([cf_submission_payload(id=1, rating=1700)]).warnings == []
+    assert "rating: 1700" in _note(vault_root).read_text()
+
+
+@pytest.mark.parametrize(
+    ("properties", "key"),
+    [
+        ('contest_id: "1520"\nindex: F1', "1520F1"),
+        ("url: https://codeforces.com/contest/1520/problem/F1", "1520F1"),
+        ("url: https://codeforces.com/problemset/problem/4/A", "4A"),
+        ("url: https://codeforces.com/gym/102700/problem/B", "102700B"),
+        ("contest: acmsguru\nindex: 101", "acmsguru-101"),
+        ('title: Problem 1520F1\ncontest_id: "1520"\nindex: A', "1520F1"),
+        ("title: Problem acmsguru-101\ncontest: gym\nindex: A", "acmsguru-101"),
+        ("title: Problem A\ncontest: Final 2020\nindex: A", "Final 2020-A"),
+        ('platform: AtCoder\ncontest_id: "300"\nindex: A', None),
+        ("title: Watermelon", None),
+    ],
+)
+def test_problem_key_of_reads_a_notes_properties(
+    tmp_path: Path, properties: str, key: str | None
+):
+    path = tmp_path / "note.md"
+    path.write_text(f"---\n{properties}\n---\n")
+
+    assert problem_key_of(read_note(path, tmp_path)) == key

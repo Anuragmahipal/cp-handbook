@@ -23,6 +23,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from handbook.exceptions import NoteError
+from handbook.notes import read_note, refresh_note
 from handbook.sync.revision_note import RevisionNote
 from handbook.template_engine import render as render_jinja_template
 from handbook.utils.filesystem import atomic_write
@@ -47,16 +49,49 @@ def write_revision_note(vault_root: Path, note: RevisionNote) -> WrittenNote:
     Idempotent by construction: both paths are derived deterministically
     from the note's problem (its slug and its id), so re-running this
     for the same problem overwrites the same two files rather than
-    accumulating duplicates.
+    accumulating duplicates. Only generated text is ever overwritten: if
+    somebody has written in the Markdown file, their text stays.
     """
     payload = note.model_dump(mode="json")
 
     slug = note_slug(note.problem_title) or note.problem_id
     markdown_path = vault_root / _REVISION_NOTES_FOLDER / f"{slug}.md"
-    json_path = vault_root / _JSON_SUBDIR / f"{note.problem_id}.json"
+    json_path = _json_path(vault_root, note.problem_id)
 
     markdown = render_jinja_template(_TEMPLATE_NAME, **payload)
-    atomic_write(markdown_path, markdown)
+    if markdown_path.exists():
+        _update(markdown_path, json_path, markdown, vault_root)
+    else:
+        atomic_write(markdown_path, markdown)
     atomic_write(json_path, json.dumps(payload, indent=2, ensure_ascii=False))
 
     return WrittenNote(markdown_path=markdown_path, json_path=json_path)
+
+
+def has_revision_note(vault_root: Path, problem_id: str) -> bool:
+    """Has a revision note ever been written for this problem? Still true
+    after its Markdown file was deleted."""
+    return _json_path(vault_root, problem_id).exists()
+
+
+def _json_path(vault_root: Path, problem_id: str) -> Path:
+    return vault_root / _JSON_SUBDIR / f"{problem_id}.json"
+
+
+def _update(
+    markdown_path: Path, json_path: Path, markdown: str, vault_root: Path
+) -> None:
+    """Merge ``markdown`` into the file that's already there. Without the
+    JSON record there's no telling what in it was generated, and then the
+    file simply stays as it is -- as it does if it's half-edited."""
+    if not json_path.exists():
+        return
+    written_from = json.loads(json_path.read_text(encoding="utf-8"))
+    previous = render_jinja_template(_TEMPLATE_NAME, **written_from)
+    try:
+        current = read_note(markdown_path, vault_root)
+        text = refresh_note(current.text, previous=previous, fresh=markdown)
+    except NoteError:
+        return
+    if text != current.text:
+        atomic_write(markdown_path, current.encode(text))

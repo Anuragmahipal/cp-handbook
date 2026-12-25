@@ -163,6 +163,50 @@ def test_sync_reports_api_error(tmp_path: Path):
     assert exit_code == 1
 
 
+def test_rebuild_history_runs_from_the_command_line(
+    tmp_path: Path, cf_submission_payload, capsys
+):
+    """It used to do its damage and then crash with a NameError before
+    reporting anything, because the function that prints the report
+    didn't exist."""
+    config_path = tmp_path / "settings.toml"
+    vault_path = tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+    client = _client([cf_submission_payload(id=1)])
+    main(["sync"], config_path=config_path, client=client)
+
+    exit_code = main(["sync", "--rebuild-history"], config_path=config_path)
+
+    assert exit_code == 0
+    output = " ".join(capsys.readouterr().out.split())
+    assert "Rebuilt 1 problems (1 solved, 0 unsolved) from 1 submissions" in output
+    assert "a second time gives the same result" in output
+    assert (vault_path / "Problems" / "sample-problem.md").exists()
+
+
+def test_sync_reports_what_it_repaired_and_what_needs_attention(
+    tmp_path: Path, legacy_vault, codeforces, legacy_submissions, capsys
+):
+    config_path = tmp_path / "settings.toml"
+    vault_path = legacy_vault("damaged")
+    leftover = vault_path / "Problems" / "problem-1520a.md"
+    leftover.write_text(leftover.read_text() + "\nmy own remark\n")
+    main(
+        ["init", "--handle", "anurag", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+
+    main(["sync"], config_path=config_path, client=codeforces(legacy_submissions))
+
+    output = " ".join(capsys.readouterr().out.split())
+    assert "an earlier rebuild had removed: Do Not Be Distracted!," in output
+    assert "and 2 more" in output
+    assert "Problems/problem-1520a.md is a leftover copy" in output
+
+
 # -- status -----------------------------------------------------------------
 
 

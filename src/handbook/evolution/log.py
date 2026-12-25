@@ -50,8 +50,13 @@ class EvolutionLog:
     discovers new facts.
     """
 
+    @staticmethod
+    def path_in(vault_root: Path) -> Path:
+        """Where ``vault_root`` keeps its log."""
+        return vault_root / _LOG_RELATIVE_PATH
+
     def __init__(self, vault_root: Path) -> None:
-        self._path = vault_root / _LOG_RELATIVE_PATH
+        self._path = self.path_in(vault_root)
         self._events: list[LearningEvent] = []
         self._known_ids: set[str] = set()
         self._load()
