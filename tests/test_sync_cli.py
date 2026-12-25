@@ -386,3 +386,31 @@ def test_missing_subcommand_exits_nonzero_via_argparse():
         main([])
 
     assert excinfo.value.code != 0
+
+
+def test_problems_that_look_alike_are_named(
+    tmp_path: Path, cf_submission_payload, capsys, monkeypatch
+):
+    """It used to say "see `cp-handbook status`", which never listed them."""
+    monkeypatch.setattr("handbook.sync.cli.console.width", 200, raising=False)
+    config_path = tmp_path / "settings.toml"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(tmp_path / "vault")],
+        config_path=config_path,
+    )
+    names = ["Binary Exponentiation", "Binary Exponentation", "Sum (Easy)", "Sum (Bad)"]
+    client = _client(
+        [
+            cf_submission_payload(id=n, contest_id=n, name=name)
+            for n, name in enumerate(names, start=1)
+        ]
+    )
+    capsys.readouterr()
+
+    main(["sync"], config_path=config_path, client=client)
+
+    printed = capsys.readouterr().out.splitlines()
+    assert [line for line in printed if "twice" in line] == [
+        "\u26a0 Possibly the same problem twice: "
+        "Binary Exponentiation / Binary Exponentation"
+    ]

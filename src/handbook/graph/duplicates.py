@@ -9,6 +9,7 @@ embeddings-based detector plugs into without this class ever changing.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -17,6 +18,8 @@ from handbook.graph.index import GraphIndex
 from handbook.models.enums import RelationType
 
 _DEFAULT_NEAR_DUPLICATE_THRESHOLD = 0.87
+
+_BRACKETS_AT_THE_END = re.compile(r"\s*\([^()]*\)$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,28 +125,40 @@ class DuplicateDetector:
     def find_near_duplicate_names(self) -> list[DuplicateGroup]:
         """Pairs of distinct titles similar enough to plausibly be the same item.
 
+        Two titles that only differ in the brackets at the end, "(Easy
+        version)" and "(Hard version)", were told apart on purpose, so
+        they're no such pair.
+
         O(n^2) over non-shadow nodes -- fine for the local-vault scale
-        this package targets; not intended for a corpus of thousands of
-        items.
+        this package targets, since a cheap upper bound rules out nearly
+        every pair; not intended for a corpus of many thousands of items.
         """
         nodes = [node for node in self._index.nodes() if not node.is_shadow]
-        groups: list[DuplicateGroup] = []
-        for i, a in enumerate(nodes):
-            a_title = a.title.strip().lower()
-            for b in nodes[i + 1 :]:
-                b_title = b.title.strip().lower()
-                if a_title == b_title:
-                    continue  # exact duplicates are find_duplicate_titles()'s job
-                ratio = SequenceMatcher(None, a_title, b_title).ratio()
+        titles = [node.title.strip().lower() for node in nodes]
+        found: list[tuple[int, int, float]] = []
+        matcher = SequenceMatcher(None)
+        for later, title in enumerate(titles):
+            matcher.set_seq2(title)  # what it works out about this one is kept
+            for earlier in range(later):
+                matcher.set_seq1(titles[earlier])
+                if (
+                    matcher.real_quick_ratio() < self._threshold
+                    or matcher.quick_ratio() < self._threshold
+                    or titles[earlier] == title  # find_duplicate_titles()'s job
+                    or _told_apart(titles[earlier], title)
+                ):
+                    continue
+                ratio = matcher.ratio()
                 if ratio >= self._threshold:
-                    groups.append(
-                        DuplicateGroup(
-                            reason="near_duplicate_name",
-                            node_ids=[a.id, b.id],
-                            detail=f"similarity={ratio:.2f}",
-                        )
-                    )
-        return groups
+                    found.append((earlier, later, ratio))
+        return [
+            DuplicateGroup(
+                reason="near_duplicate_name",
+                node_ids=[nodes[earlier].id, nodes[later].id],
+                detail=f"similarity={ratio:.2f}",
+            )
+            for earlier, later, ratio in sorted(found)
+        ]
 
     def find_duplicate_edges(self) -> list[DuplicateEdgeGroup]:
         """More than one edge sharing the same source, target, and type."""
@@ -169,3 +184,9 @@ class DuplicateDetector:
             duplicate_edges=self.find_duplicate_edges(),
             extra=extra,
         )
+
+
+def _told_apart(title: str, other: str) -> bool:
+    """Do two different titles only differ in the brackets at the end?"""
+    name, other_name = (_BRACKETS_AT_THE_END.sub("", t) for t in (title, other))
+    return name == other_name

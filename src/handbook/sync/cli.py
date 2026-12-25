@@ -357,11 +357,7 @@ def _print_report(report: SyncReport) -> None:
     _print_repairs(report.repaired)
     _print_warnings(report.warnings)
 
-    if report.duplicate_report is not None and not report.duplicate_report.is_empty():
-        console.print(
-            "[yellow]\u26a0 Possible duplicates detected in the graph "
-            "-- see `cp-handbook status`.[/yellow]"
-        )
+    _print_look_alikes(report)
 
     if report.notebook_pages:
         console.print(
@@ -438,6 +434,22 @@ def _print_repairs(repaired: list[Problem]) -> None:
 def _print_warnings(warnings: list[str]) -> None:
     for warning in warnings:
         console.print(f"[yellow]\u26a0 {escape(warning)}[/yellow]")
+
+
+def _print_look_alikes(report: SyncReport) -> None:
+    """Name the problems that might be the same one twice."""
+    if report.duplicate_report is None or report.notebook_site is None:
+        return
+    titles = {page.item_id: page.title for page in report.notebook_site.pages}
+    groups = [
+        *report.duplicate_report.duplicate_titles,
+        *report.duplicate_report.near_duplicate_names,
+    ]
+    for group in groups:
+        names = " / ".join(titles.get(i, i) for i in group.node_ids)
+        console.print(
+            f"[yellow]\u26a0 Possibly the same problem twice: {escape(names)}[/yellow]"
+        )
 
 
 def _titles(problems: list[Problem], *, limit: int = 5) -> str:
