@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -19,7 +20,8 @@ def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
     ``path``, then moved into place with :func:`os.replace`. That rename
     is atomic on both POSIX and Windows, so a reader can never observe a
     partially-written file, and a crash mid-write cannot corrupt whatever
-    was already at ``path``.
+    was already at ``path``. A file that already exists keeps its
+    permissions.
     """
     ensure_directory(path.parent)
 
@@ -29,6 +31,8 @@ def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
     try:
         with os.fdopen(fd, "w", encoding=encoding) as tmp_file:
             tmp_file.write(content)
+        if path.exists():
+            shutil.copymode(path, tmp_name)
         os.replace(tmp_name, path)
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)

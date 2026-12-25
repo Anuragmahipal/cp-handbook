@@ -70,6 +70,22 @@ class StorageIndex:
         """Return the item id currently occupying ``relative_path``, if any."""
         return self._by_path.get(relative_path)
 
+    def paths(self) -> dict[str, str]:
+        """Every tracked item's relative path, by item id."""
+        return {item_id: record["path"] for item_id, record in self._by_id.items()}
+
+    def follow(self, moved: dict[str, tuple[str, datetime]]) -> None:
+        """Record where several notes actually are, in one write.
+
+        ``moved`` maps an item id to its ``(relative_path, created_at)``.
+        For files a person moved or renamed themselves -- the index has to
+        follow the files, never the other way round.
+        """
+        for item_id, (relative_path, created_at) in moved.items():
+            self._place(item_id, relative_path, created_at)
+        if moved:
+            self._save()
+
     def upsert(self, item_id: str, relative_path: str, created_at: datetime) -> None:
         """Record that ``item_id`` now lives at ``relative_path``.
 
@@ -77,16 +93,22 @@ class StorageIndex:
         path mapping is dropped so the index never points at two
         locations for one id.
         """
+        self._place(item_id, relative_path, created_at)
+        self._save()
+
+    def _place(self, item_id: str, relative_path: str, created_at: datetime) -> None:
         previous = self._by_id.get(item_id)
-        if previous is not None and previous["path"] != relative_path:
-            self._by_path.pop(previous["path"], None)
+        if previous is not None and self._by_path.get(previous["path"]) == item_id:
+            self._by_path.pop(previous["path"])
+        displaced = self._by_path.get(relative_path)
+        if displaced is not None:
+            self._by_id.pop(displaced, None)
 
         self._by_id[item_id] = {
             "path": relative_path,
             "created_at": created_at.isoformat(),
         }
         self._by_path[relative_path] = item_id
-        self._save()
 
     def drop_path(self, relative_path: str) -> None:
         """Forget whatever item currently occupies ``relative_path``.

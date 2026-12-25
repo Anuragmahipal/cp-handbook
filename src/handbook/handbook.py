@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 
 from handbook.core.folders import resolve_folder
@@ -9,6 +11,7 @@ from handbook.core.renderer import Renderer
 from handbook.core.storage import StorageEngine
 from handbook.exceptions import InvalidItemError
 from handbook.models import Algorithm, KnowledgeItem
+from handbook.notes import Note, read_note, refresh_note, typed_lines
 from handbook.renderers.markdown_renderer import MarkdownRenderer
 from handbook.settings import settings
 
@@ -79,6 +82,98 @@ class Handbook:
         content = self._renderer.render(plan.item)
         return self._storage.commit(plan, content)
 
+    def note_path(self, item_id: str) -> Path | None:
+        """Where the note for ``item_id`` is, or ``None`` if there isn't one
+        (never written, or deleted by hand)."""
+        return self._storage.path_of(item_id)
+
+    def refresh(
+        self,
+        item: KnowledgeItem,
+        *,
+        previous: KnowledgeItem,
+        path: Path | None = None,
+    ) -> Path | None:
+        """Bring an existing note up to date with ``item``, keeping every
+        word that was typed into it.
+
+        Where :meth:`store` writes a whole note, this changes only what the
+        handbook itself generated -- see :mod:`handbook.notes.refresh`. The
+        file is left untouched, timestamps included, when nothing it shows
+        has changed.
+
+        Args:
+            item: What the note should say now. May carry a different id
+                or title than ``previous``; the file is renamed along with
+                the title unless a person already renamed it themselves.
+            previous: The item exactly as the note was last written from
+                it. This is what tells generated text from typed text, so
+                it must not already include the changes.
+            path: Which file to update, for a note that isn't filed under
+                ``previous.id`` yet. From then on it belongs to ``item``.
+
+        Returns:
+            The note's path, or ``None`` if there's no note on disk. A
+            note somebody deleted is not brought back.
+
+        Raises:
+            NoteError: if the note can't be read, or can't be updated
+                without losing something typed. The file is unchanged.
+            DuplicateItemError: if the new title's file name is taken by
+                another note. The file is unchanged.
+        """
+        path = path or self._storage.path_of(previous.id)
+        if path is None:
+            return None
+        note = read_note(path, self.root)
+        written = _dates_in(note, item)
+        old = self._renderer.render(previous.model_copy(update=written))
+        text = refresh_note(
+            note.text,
+            previous=old,
+            fresh=self._renderer.render(item.model_copy(update=written)),
+        )
+        still_generated_name = path.stem == previous.slug
+        new_path = path.with_stem(item.slug) if still_generated_name else path
+        if text == note.text and new_path == path:
+            self._storage.claim(item, path)
+            return path
+
+        now = written | {"updated_at": datetime.now()}
+        content = refresh_note(
+            note.text,
+            previous=old,
+            fresh=self._renderer.render(item.model_copy(update=now)),
+        )
+        stored = item.model_copy(update=written)
+        return self._storage.rewrite(
+            stored, note.encode(content), path=path, new_path=new_path
+        )
+
+    def typed_into(self, note: Note, item: KnowledgeItem) -> list[str]:
+        """Every line of ``note`` that a person typed or changed, given that
+        it was generated from ``item``. Empty if there's nothing."""
+        written = _dates_in(note, item) | {"id": note.properties.get("id", item.id)}
+        return typed_lines(
+            note.text, self._renderer.render(item.model_copy(update=written))
+        )
+
+    def set_aside(self, path: Path) -> Path:
+        """Take a note out of the vault by moving it to
+        ``.handbook/removed/``. Returns where it went."""
+        return self._storage.set_aside(path)
+
+    def follow(self, notes: Iterable[Note]) -> None:
+        """Notice notes that were moved or renamed by hand since the last
+        run, going by the ``id`` property each one carries."""
+        found: dict[str, tuple[Path, datetime]] = {}
+        for note in notes:
+            item_id = note.properties.get("id")
+            if isinstance(item_id, str) and item_id not in found:
+                created = _as_datetime(note.properties.get("created"))
+                found[item_id] = (note.path, created or datetime.now())
+        self._storage.follow(found)
+
     def create_algorithm(self, title: str, **fields) -> Path:
         """Convenience wrapper over ``store()`` for the common case.
 
@@ -86,3 +181,26 @@ class Handbook:
         here.
         """
         return self.store(Algorithm(title=title, **fields))
+
+
+def _dates_in(note: Note, item: KnowledgeItem) -> dict[str, datetime]:
+    """The dates printed in ``note``. They say when it was written, which
+    the item it came from doesn't know, so they have to come from the file
+    for its generated text to be reproduced exactly."""
+    created = _as_datetime(note.properties.get("created"))
+    updated = _as_datetime(note.properties.get("updated"))
+    return {
+        "created_at": created or item.created_at,
+        "updated_at": updated or item.updated_at,
+    }
+
+
+def _as_datetime(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
