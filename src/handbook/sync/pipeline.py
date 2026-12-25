@@ -29,8 +29,9 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from handbook.core.folders import knowledge_folders
 from handbook.evolution import EvolutionLog, EvolutionReport, LearningEvolutionEngine
-from handbook.exceptions import DuplicateItemError
+from handbook.exceptions import DuplicateItemError, HandbookError
 from handbook.graph import DuplicateReport, GraphBuilder, KnowledgeGraph
 from handbook.handbook import Handbook
 from handbook.materialize import (
@@ -40,6 +41,7 @@ from handbook.materialize import (
 )
 from handbook.models import Problem
 from handbook.models.base import KnowledgeItem
+from handbook.notes import read_notes
 from handbook.sync.codeforces import CFSubmission, CodeforcesClient
 from handbook.sync.mapping import build_contest_item, build_submission
 from handbook.sync.notebook import CompiledNotebookPage, compile_notebook_pages
@@ -243,6 +245,7 @@ class _Derived:
 def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
     """Materialize what the problems refer to, then publish all of it."""
     materialize_state = MaterializeState(vault_root)
+    _mend_properties(handbook, state, materialize_state)
     materialization = MaterializationEngine(handbook, materialize_state).materialize(
         state.known_items()
     )
@@ -257,6 +260,32 @@ def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
         evolution=published.evolution,
         materialization=materialization,
     )
+
+
+def _mend_properties(
+    handbook: Handbook, state: SyncState, materialize_state: MaterializeState
+) -> None:
+    """Quote what earlier versions left unquoted: a title with a quote in
+    it, a tag like ``*special``. Such a note can't be read back otherwise,
+    by this package or by Obsidian."""
+    notes, _ = read_notes(handbook.root, knowledge_folders())
+    misquoted = [note for note in notes if note.may_be_misquoted]
+    if not misquoted:
+        return
+    problems = [state.saved_problem(key) for key in state.problem_keys()]
+    saved = {
+        item.id: item
+        for item in [*problems, *materialize_state.known_items()]
+        if item is not None
+    }
+    for note in misquoted:
+        item = saved.get(str(note.properties.get("id")))
+        if item is None:
+            continue
+        try:
+            handbook.refresh(item, previous=item, path=note.path)
+        except HandbookError:
+            continue  # half-edited; whoever reads it next will say so
 
 
 def _in_order(items: list[KnowledgeItem]) -> list[KnowledgeItem]:

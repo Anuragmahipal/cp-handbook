@@ -52,15 +52,53 @@ def test_an_empty_file_is_an_empty_note(tmp_path: Path):
 def test_one_broken_property_does_not_take_the_others_down(tmp_path: Path):
     note = _read(
         tmp_path,
-        '---\ntitle: "The "Quoted" Problem"\nrating: 1500\ntags:\n  - *special\n'
-        "status: Mastered\n---\nbody\n",
+        "---\naliases: [Sum, the sum\nrating: 1500\nstatus: Mastered\n---\nbody\n",
     )
 
     assert note.properties == {"rating": 1500, "status": "Mastered"}
-    assert note.problems == [
-        "`title`, `tags` at the top isn't valid YAML, so it was ignored"
-    ]
+    assert note.problems == ["not valid YAML, so ignored: `aliases`"]
     assert note.body == "body\n"
+
+
+@pytest.mark.parametrize(
+    "typed, meant",
+    [
+        ('title: "The "Quoted" Problem"', "The \"Quoted\" Problem"),
+        ('title: "The "Quoted" Problem"  # check', "The \"Quoted\" Problem"),
+        ("title: Sum: the Return", "Sum: the Return"),
+        ("title: Sum: the Return  # check", "Sum: the Return"),
+        ("title: *special", "*special"),
+        ("title: @home", "@home"),
+        ('title: "Problem #1 "x""', 'Problem #1 "x"'),
+        ('title: "ends with a \\"', "ends with a \\"),
+    ],
+)
+def test_a_broken_line_that_is_still_clear_is_read_as_it_looks(
+    tmp_path: Path, typed: str, meant: str
+):
+    note = _read(tmp_path, f"---\n{typed}\nrating: 1500\n---\nbody\n")
+
+    assert note.properties == {"title": meant, "rating": 1500}
+    assert note.problems == ["not valid YAML, so read as plain text: `title`"]
+    assert note.may_be_misquoted
+
+
+@pytest.mark.parametrize(
+    "typed, meant",
+    [
+        ("tags:\n  - *special\n  - dp", ["*special", "dp"]),
+        ("tags:\n- *special  # odd\n- dp", ["*special", "dp"]),
+        ("tags:\n  - a: b\n  - yes\n  - 1520\n  - dp", ["a: b", "yes", "1520", "dp"]),
+        ('tags:\n  - "a: b"\n  - 2021-05-05', ["a: b", "2021-05-05"]),
+        ("tags: [yes, 1520, dp]", ["True", "1520", "dp"]),
+        ("tags: [dp, greedy]", ["dp", "greedy"]),
+        ("tags:\n  - dp\n  -", ["dp"]),
+    ],
+)
+def test_tags_are_always_text(tmp_path: Path, typed: str, meant: list[str]):
+    note = _read(tmp_path, f"---\n{typed}\n---\nbody\n")
+
+    assert note.properties == {"tags": meant}
 
 
 def test_properties_that_are_never_closed_are_still_read_and_reported(tmp_path: Path):

@@ -28,7 +28,12 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from handbook.exceptions import NoteError
-from handbook.notes.note import parse_property, property_chunks, split_frontmatter
+from handbook.notes.note import (
+    literal_reading,
+    parse_property,
+    property_chunks,
+    split_frontmatter,
+)
 
 _CALLOUT = re.compile(r"^>\s*\[!(?P<type>[\w-]+)\][+-]?\s*(?P<title>.*)$")
 
@@ -146,8 +151,9 @@ def _is_generated(chunk: str, generated: str | None) -> bool:
 
     Compared by meaning, not by spelling: Obsidian's own property editor
     rewrites ``title: "X"`` as ``title: X``, which nobody would call an
-    edit. A list with a comment inside it is the exception -- replacing it
-    would lose the comment, so it counts as typed.
+    edit. Neither is text that an earlier version failed to escape. A list
+    with a comment inside it is the exception -- replacing it would lose
+    the comment, so it counts as typed.
     """
     if generated is None:
         return False
@@ -155,7 +161,7 @@ def _is_generated(chunk: str, generated: str | None) -> bool:
         return True
     if "\n" in chunk and "#" in chunk:
         return False
-    return _same_property(chunk, generated)
+    return _same_property(chunk, generated) or _same_literally(chunk, generated)
 
 
 def _same_property(chunk: str, other: str) -> bool:
@@ -163,6 +169,16 @@ def _same_property(chunk: str, other: str) -> bool:
         return True
     try:
         return _comparable(parse_property(chunk)) == _comparable(parse_property(other))
+    except NoteError:
+        return False
+
+
+def _same_literally(chunk: str, generated: str) -> bool:
+    literal = literal_reading(chunk)
+    if literal is None:
+        return False
+    try:
+        return _comparable(literal) == _comparable(parse_property(generated))
     except NoteError:
         return False
 
@@ -185,10 +201,21 @@ def _trailing_comment(chunk: str, replacement: str) -> str:
     one, so that replacing the value doesn't throw the remark away."""
     if "\n" in chunk or "\n" in replacement:
         return ""
-    for start in re.finditer(r"\s+#", chunk):
-        if _same_property(chunk[: start.start()], chunk):
-            return chunk[start.start() :]
+    for remark in re.finditer(r"\s+#", chunk):
+        value = chunk[: remark.start()]
+        if _same_property(value, chunk) or (
+            not _is_valid(chunk) and literal_reading(value) == literal_reading(chunk)
+        ):
+            return chunk[remark.start() :]
     return ""
+
+
+def _is_valid(chunk: str) -> bool:
+    try:
+        parse_property(chunk)
+    except NoteError:
+        return False
+    return True
 
 
 # -- body ----------------------------------------------------------------------

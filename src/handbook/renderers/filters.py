@@ -13,7 +13,44 @@ rendering stays a pure "data in, Markdown string out" concern.
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
+from functools import cache
+
+import yaml
+
+# -- YAML properties -----------------------------------------------------------
+
+_NEEDS_ESCAPING = re.compile("[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]")
+"""Characters JSON is happy to leave in a string and YAML isn't: some are
+simply not allowed, the others count as line breaks."""
+
+
+def yaml_string(value: object) -> str:
+    """``value`` as a double-quoted YAML string, whatever it contains.
+
+    Every text property in a note goes through this. A JSON string is a
+    valid YAML one as long as the few characters above are escaped too.
+    """
+    quoted = json.dumps(str(value), ensure_ascii=False)
+    return _NEEDS_ESCAPING.sub(lambda match: f"\\u{ord(match[0]):04x}", quoted)
+
+
+@cache
+def yaml_entry(value: str) -> str:
+    """``value`` as an entry of a YAML list: as it is if that reads back
+    as the same text, quoted if not.
+
+    Most tags (``dp``, ``2-sat``, ``brute force``) need no quotes and look
+    better without. ``*special`` and ``yes`` do need them.
+    """
+    try:
+        plain = yaml.safe_load(f"- {value}") == [value]
+    except (yaml.YAMLError, ValueError):
+        plain = False
+    return value if plain else yaml_string(value)
+
 
 # -- Obsidian callout construction -------------------------------------------
 

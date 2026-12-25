@@ -5,6 +5,7 @@ handbook rests on, so it's also checked against random edits."""
 from __future__ import annotations
 
 import random
+import re
 from pathlib import Path
 
 import pytest
@@ -175,6 +176,29 @@ def test_a_remark_behind_a_property_outlives_its_value():
     assert "rating: 800  # not rated yet" in _refresh(text)
 
 
+def test_text_that_was_never_escaped_is_not_an_edit():
+    before = _problem(title='The "Quoted" Problem', tags=["*special", "yes"])
+    broken = RENDER(before).replace(r"\"Quoted\"", '"Quoted"')
+    broken = broken.replace('  - "*special"\n  - "yes"', "  - *special\n  - yes")
+    assert broken != RENDER(before)
+
+    assert _refresh(broken, before, before) == RENDER(before)
+    assert _refresh(broken.replace(' Problem"', ' Problem"  # typed'), before, before)
+    assert typed_lines(broken, RENDER(before)) == []
+
+
+def test_a_remark_behind_a_broken_property_outlives_it_too():
+    before = _problem(title='The "Quoted" Problem')
+    broken = RENDER(before).replace(
+        r'"The \"Quoted\" Problem"', '"The "Quoted" Problem"  # check'
+    )
+
+    result = _refresh(broken, before, before)
+
+    assert r'title: "The \"Quoted\" Problem"  # check' in result
+    assert typed_lines(broken, RENDER(before)) != []
+
+
 def test_obsidian_reformatting_a_property_is_not_an_edit():
     text = RENDER(BEFORE).replace("rating: null", "rating:")
     text = text.replace("tags:\n  - math", "tags: [math]")
@@ -291,6 +315,50 @@ def test_no_typed_line_is_ever_lost_whatever_was_edited(seed: int):
     for line in lines:
         if "typed" in line:
             assert line in text.split("\n")
+
+
+def _random_property_edit(rng: random.Random, lines: list[str], tag: str) -> list[str]:
+    lines = list(lines)
+    at = rng.randrange(len(lines))
+    action = rng.choice(["remark", "comment", "property", "value", "entry", "delete"])
+    if action == "remark":
+        lines[at] += f"  # typed {tag}"
+    elif action == "comment":
+        lines.insert(at, f"# typed {tag}")
+    elif action == "property":
+        lines.insert(at, f"mood-{tag}: typed {tag}")
+    elif action == "value" and ":" in lines[at]:
+        lines[at] = f"{lines[at].split(':')[0]}: typed {tag}"
+    elif action == "entry":
+        lines.insert(at + 1, f"  - typed {tag}")
+    elif "typed" not in lines[at]:
+        del lines[at]
+    return lines
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_no_typed_property_is_ever_lost_whatever_was_edited(seed: int):
+    rng = random.Random(seed)
+    odd = _problem(title='a "b" \\ c: d', tags=["*special", "x: y"], algorithms=[])
+    versions = [BEFORE, AFTER, odd, _problem(tags=[], url="x", difficulty="Hard")]
+    current = rng.choice([BEFORE, odd])
+    _, top, body = RENDER(current).split("---\n", 2)
+    if rng.random() < 0.5:  # as it was written before text was escaped
+        top = top.replace("\\\\", "\\").replace('\\"', '"').replace('"x: y"', "x: y")
+    lines = top.rstrip("\n").split("\n")
+    for number in range(rng.randint(1, 6)):
+        lines = _random_property_edit(rng, lines, f"{seed}-{number}")
+    text = "---\n" + "\n".join(lines) + "\n---\n" + body
+
+    for _ in range(3):
+        following = rng.choice(versions)
+        text = refresh_note(text, previous=RENDER(current), fresh=RENDER(following))
+        current = following
+
+    kept = text.split("\n---\n")[0]
+    for line in lines:
+        for typed in re.findall(r"typed \d+-\d+", line):
+            assert typed in kept
 
 
 # -- Handbook.refresh: the same, on disk ------------------------------------------

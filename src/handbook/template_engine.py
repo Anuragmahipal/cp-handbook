@@ -19,6 +19,8 @@ env = Environment(
 # once, is what makes them "reusable" rather than reimplemented per template.
 env.filters.update(
     {
+        "yaml_string": filters.yaml_string,
+        "yaml_entry": filters.yaml_entry,
         "blockquote": filters.blockquote,
         "editable_block": filters.editable_block,
         "mermaid_escape": filters.mermaid_escape,

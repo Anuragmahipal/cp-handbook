@@ -3,12 +3,12 @@
 
 {% block frontmatter -%}
 ---
-title: "{{ title }}"
-id: "{{ id }}"
+title: {{ title | yaml_string }}
+id: {{ id | yaml_string }}
 {% if aliases -%}
 aliases:
 {% for a in aliases %}
-  - "{{ a }}"
+  - {{ a | yaml_string }}
 {% endfor %}
 {% else -%}
 aliases: []
@@ -16,16 +16,16 @@ aliases: []
 {% if tags -%}
 tags:
 {% for tag in tags %}
-  - {{ tag }}
+  - {{ tag | yaml_entry }}
 {% endfor %}
 {% else -%}
 tags: []
 {% endif -%}
-category: "{{ category }}"
+category: {{ category | yaml_string }}
 occurrences: {{ occurrences }}
-status: "{{ status }}"
-created: "{{ created_at }}"
-updated: "{{ updated_at }}"
+status: {{ status | yaml_string }}
+created: {{ created_at | yaml_string }}
+updated: {{ updated_at | yaml_string }}
 ---
 {% endblock %}
 
