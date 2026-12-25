@@ -21,6 +21,7 @@ rewritten in the first place.
 from __future__ import annotations
 
 import json
+from datetime import UTC
 from pathlib import Path
 
 from handbook.evolution.events import (
@@ -48,9 +49,12 @@ def _event_in(line: str) -> LearningEvent | None:
     stands between the markers is still good."""
     try:
         data = json.loads(line)
-        return _MODEL_BY_KIND[EventKind(data["kind"])].model_validate(data)
+        event = _MODEL_BY_KIND[EventKind(data["kind"])].model_validate(data)
     except (ValueError, KeyError, TypeError):
         return None
+    if event.when.tzinfo is None:  # as the first versions wrote it
+        event = event.model_copy(update={"when": event.when.replace(tzinfo=UTC)})
+    return event
 
 
 class EvolutionLog:

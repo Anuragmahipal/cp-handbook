@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from handbook.notes import read_note
-from handbook.sync.pipeline import run_sync
+from handbook.sync.pipeline import run_rebuild, run_sync
 from handbook.sync.problems import problem_key_of
 from handbook.sync.state import SyncState
 
@@ -161,6 +161,23 @@ def test_a_state_that_only_knew_submission_ids_learns_the_rest(
     assert len(SyncState(vault_root).all_submissions()) == 2
     assert _note(vault_root).read_text() == before
     assert (report.imported, report.newly_accepted) == ([], 0)
+
+
+def test_moments_without_a_time_zone_can_be_put_in_order_with_the_others(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """Early versions saved them like that, and mixing the two failed."""
+    first = cf_submission_payload(id=1)
+    sync([first])
+    log = vault_root / ".handbook" / "evolution" / "events.jsonl"
+    for path in (vault_root / ".handbook" / "materialize" / "state.json", log):
+        text = path.read_text()
+        path.write_text(re.sub(r'(T\d\d:\d\d:\d\d(?:\.\d+)?)Z"', r'\1"', text))
+        assert path.read_text() != text
+
+    sync([first, cf_submission_payload(id=2, index="B", name="Other")])
+
+    assert run_rebuild("someone", vault_root=vault_root).deterministic
 
 
 def test_solving_it_again_does_not_change_how_it_was_first_solved(

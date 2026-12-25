@@ -99,7 +99,7 @@ class _Loader:
         self._owners = {path: item_id for item_id, path in self._paths.items()}
         self._problem_ids = state.problem_ids()
         self._items: dict[str, KnowledgeItem] = {
-            item.id: item
+            item.id: _with_time_zones(item)
             for item in [*state.known_items(), *materialized.known_items()]
         }
         self._homes: dict[str, Note] = {}
@@ -257,6 +257,15 @@ class _Loader:
     def _without_provenance(item: KnowledgeItem) -> KnowledgeItem:
         notes = without_provenance(item.notes)
         return item if notes == item.notes else item.model_copy(update={"notes": notes})
+
+
+def _with_time_zones(item: KnowledgeItem) -> KnowledgeItem:
+    """``item`` with dates that can be compared to any other. The first
+    versions saved them without a time zone."""
+    dates = {name: getattr(item, name) for name in ("created_at", "updated_at")}
+    if all(date.tzinfo is not None for date in dates.values()):
+        return item
+    return item.model_copy(update={n: as_moment(date) for n, date in dates.items()})
 
 
 def _with_links_from_prose(items: Sequence[KnowledgeItem]) -> list[KnowledgeItem]:
