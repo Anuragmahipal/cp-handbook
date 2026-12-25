@@ -249,6 +249,7 @@ def build_problem_item(
 def build_contest_item(cf_contest: CFContest) -> Contest:
     """Build a ``Contest`` KnowledgeItem from a Codeforces contest."""
     return Contest(
+        id=str(uuid5(_ID_NAMESPACE, f"codeforces:contest:{cf_contest.id}")),
         title=cf_contest.name,
         platform=Platform.CODEFORCES,
         contest_type=_contest_type(cf_contest),
