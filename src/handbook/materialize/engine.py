@@ -9,7 +9,7 @@ string -- "Binary Search", "Off By One" -- resolved *at graph-build
 time* by :class:`~handbook.graph.resolver.Resolver`. If no persisted
 ``Algorithm``/``Pattern``/``Mistake`` note exists with that slug, the
 resolver doesn't fail; it fabricates a *shadow node* (see
-``docs/ARCHITECTURE_NOTES_GRAPH.md``) -- a placeholder graph node that
+``docs/KNOWLEDGE_GRAPH.md``) -- a placeholder graph node that
 lets edges resolve cleanly, but that is graph-only. Nothing gets
 compiled or rendered for it, because nothing was ever persisted for it.
 Today, per ``docs/DEVELOPER_NOTES_SYNC.md``, sync only ever produces

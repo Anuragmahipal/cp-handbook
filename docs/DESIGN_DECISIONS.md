@@ -1,10 +1,9 @@
 # Design Decisions
 
 The significant architectural choices in this codebase, why they were
-made, what else was considered, and what was traded away. Distilled
-from the per-chunk `docs/ARCHITECTURE_NOTES_*.md` files and
-`docs/DEVELOPER_NOTES_SYNC.md`, which remain the primary source for
-more detail than fits here.
+made, what else was considered, and what was traded away. The per-chunk
+`docs/ARCHITECTURE_NOTES_*.md` files and `docs/DEVELOPER_NOTES_SYNC.md`
+have more detail than fits here.
 
 ## Pure renderer functions (`CanvasRenderer`, `NotebookRenderer`)
 
@@ -62,8 +61,8 @@ relative to "this node exists and relates to that one"?
 `export_networkx`). They live only in `CanvasLayoutStore`, keyed by
 node id, entirely separate from the graph itself.
 
-**Why.** The graph is a derived index, rebuildable at any time from
-`SyncState`/`MaterializeState`. If position were part of it, every
+**Why.** The graph is a derived index, rebuildable at any time from the
+vault. If position were part of it, every
 graph rebuild (which happens on *every* `sync`) would need to either
 preserve or discard view state as a special case. Keeping them
 separate means the graph can be freely rebuilt without any coordination
@@ -176,47 +175,157 @@ either came from them or is mechanically, verifiably true.
 real intuition and pitfalls. Re-running materialization must never
 overwrite that.
 
-**Alternatives considered.** A field-by-field merge that preserves
-hand-edited fields while refreshing computed ones.
-
 **Chosen solution.** A slug is materialized at most once, ever.
-`MaterializeState` records it; the engine will never re-render or
-re-store its file again, under any circumstances.
+`MaterializeState` records it; the engine will never write its note
+again, not even after somebody deleted it. From then on it's a note like
+any other: what's typed into it is read back, and it's never regenerated.
+A note somebody wrote themselves, under the same name or with that name as
+an alias, counts as much as a materialized one, so no stub appears next to
+it.
 
-**Trade-off.** A merge would be strictly more capable (e.g. it could
-refresh a `Contest`'s problem list as more problems from it get
-synced) but requires reliably distinguishing "still the engine's own
-blank shell" from "a person's edit" — which requires a vault loader
-that doesn't exist (see "No vault loader" below). Create-once is the
-same trade-off already accepted for hand-edited `Problem` notes,
-applied uniformly one layer up, rather than building a fragile,
-partially-correct merge.
+**One exception.** A `Contest`'s list of problems grows as more of them are
+tried, so `handbook.sync.contests` keeps contest notes current — through
+`Handbook.refresh()`, which changes generated lines only (see "Updating a
+note without losing what was typed" below).
 
-## No vault loader
+## Reading notes back: an overlay, not a replacement
 
-**Problem.** Should the system read `KnowledgeItem`s back from their
-rendered Markdown files, or only from its own serialized state
-(`SyncState`, `MaterializeState`)?
+**Problem.** What somebody writes in Obsidian has to count: in the
+notebook, in the graph, in search. But the system also has a copy of every
+item of its own (`SyncState`, `MaterializeState`). Which one is right?
 
-**Chosen solution.** There is no vault loader anywhere in this
-codebase. The graph, the compiler, and every rebuild operate entirely
-from `SyncState.known_items()`/`MaterializeState.known_items()` — each
-vault's own JSON-serialized record of every item it has stored —
-never from re-parsing Markdown.
+**Alternatives considered.** Parsing every item from its Markdown alone,
+and dropping the saved copies. Or writing hand edits into the saved copies
+as they're found.
 
-**Trade-off, stated plainly.** A hand-edit made directly in Obsidian
-(e.g. correcting a `Problem`'s frontmatter) is invisible to the system
-until a vault loader exists. This is the same trade-off named,
-independently, in `docs/DEVELOPER_NOTES_SYNC.md`,
-`docs/ARCHITECTURE_NOTES_MATERIALIZATION.md`, and
-`docs/ARCHITECTURE_NOTES_EVOLUTION.md` — it is the reason materialized
-notes are create-once and the reason learning history lives in a
-separate append-only log rather than on the `KnowledgeItem`s
-themselves. It is a deliberate, load-bearing simplification, not an
-oversight: building a vault loader is real, nontrivial future work
-(see `docs/ROADMAP.md`), and every other design decision in this
-document that mentions "no vault loader" is downstream of not having
-paid that cost yet.
+**Chosen solution.** `handbook.sync.vault` starts from the saved copy and
+lays the note on top, afresh each time the vault is read. Where the two
+differ, the note wins. The one exception is what follows from the
+submission history (solved, attempts, dates): those are facts, and
+`Problem` works them out from its submissions whatever a note claims. The
+result is never saved.
+
+**Why.** A note can't be the only source: one line somebody mangled would
+take a problem's rating, its links and its place in the graph with it.
+Starting from the saved copy, a broken line costs that line. And saving the
+result would destroy the one thing the saved copy is needed for, which is
+knowing what a note was generated from.
+
+**How it reads a section.** The templates lay every note out in callouts,
+each of which shows one or two fields. `handbook.notes.content` renders an
+empty note of each kind once, and takes every line in it to be the
+template's own. Whatever else is in a note was typed or is a value, and
+belongs to the section it's in. Text that belongs to no field — a heading
+of one's own, a line under Quick Facts — goes to `extra_notes`, which every
+notebook page shows.
+
+**Trade-off.** Every reader pays for reading every note: about a second for
+a vault of 1,000 problems. There's no cache to go stale in return. And a
+template can't be changed without also telling `content.py` about it; the
+tests write a filled-in note of every kind and read it back, so they fail if
+somebody forgets.
+
+## Updating a note without losing what was typed
+
+**Problem.** Generated and typed text live in the same file. When a rating
+is assigned after the round, or a problem is solved at last, the generated
+part has to change, and not one typed character may.
+
+**Alternatives considered.** Never updating a note, which is what Version 1
+did: safe, but notes went stale. Regenerating the file and copying the
+sections between the `<!-- ai:… -->` comments over: loses everything typed
+anywhere else.
+
+**Chosen solution.** `handbook.notes.refresh.refresh_note()` compares three
+texts: the file as it is, what was last generated (from the saved copy),
+and what would be generated now. What changed between the last two is
+applied to the first, and only to lines that are still exactly as
+generated. Anything else was typed, and stays. Properties are compared by
+value, since Obsidian's own editor rewrites `title: "X"` as `title: X`.
+Before it returns, it checks that every typed line is still there, and
+raises if one isn't; the caller then leaves the file alone and says so.
+
+**What this rests on.** The saved copy always has to be the item *exactly*
+as its note was last written from it. It moves forward only when the note
+does. And code that runs unattended never calls `Handbook.store()`, which
+writes a whole file, for a note that may exist: `Handbook.create()` only
+adds one, `refresh()` and `edit()` only change one.
+
+**Trade-off.** Where somebody edited a generated line, the new one is put
+next to theirs. A note can end up saying a little too much this way, but
+never too little.
+
+## Notes are moved, never deleted
+
+**Problem.** Earlier versions left duplicates behind: two notes per
+contest, and a `Problem 1520A` next to every problem after a rebuild. They
+have to go, but "nobody wrote in it" is a judgement a program can get
+wrong.
+
+**Chosen solution.** A duplicate goes only if every line in it is
+generated, and then it's moved to `.handbook/removed/`, not deleted. A
+leftover with something typed in it stays and is reported; for a contest,
+the text is added to the note that's kept first.
+
+## Properties that YAML can't read
+
+**Problem.** The templates used to write YAML by hand, so a title with a
+quote in it, or the real Codeforces tag `*special`, gave a note that
+neither this package nor Obsidian could read.
+
+**Chosen solution.** Values are quoted by the YAML library now, and the
+reader is forgiving: a property that isn't valid YAML is read as the text
+it plainly is (`title: Sum: the Return`), or else costs only itself, never
+the note. A sync also mends the lines that earlier versions got wrong.
+
+## The settings are in one place, and are read afresh
+
+**Problem.** `settings.py` read the settings once at import, from a path
+that only exists in a checkout; `sync/config.py` read them again its own
+way. Installed from a wheel, every command crashed.
+
+**Chosen solution.** `handbook.config.Config`, read whenever it's needed.
+In a checkout it uses `config/settings.toml`, as before, and otherwise a
+file of the person running it.
+
+**Trade-off.** Which file counts depends on whether the package is part of
+a checkout, which isn't obvious from the outside — so `cp-handbook status`
+prints it.
+
+## Git commits only what it was asked to
+
+**Problem.** `auto_commit = true` should commit the vault after a sync. But
+a vault is often a folder *inside* another repository, and committing
+someone's unfinished code because they synced would be unforgivable.
+
+**Chosen solution.** `handbook.git` acts only if the vault folder itself
+has a `.git`. It tells git not to look further up, asks which repository
+it found, and removes the variables from the environment that would point it
+elsewhere. It never pushes, it creates a repository only for `init --git`,
+and it stays out of the way during a merge or a rebase. Any trouble is a
+warning after a sync that has already succeeded.
+
+**Why not GitPython**, which is a dependency? Because which folder and
+which environment git gets is the whole point, and with a dozen calls to
+the `git` command that's right there to read.
+
+## The assistant may fill blanks, nothing else
+
+**Problem.** An assistant that can write into the notes is useful for
+taking something down in the middle of a conversation. It's also the one
+thing that could turn a notebook somebody learns from into one that was
+written for them.
+
+**Chosen solution.** The MCP server has five tools that read and one that
+writes, and that one is refused unless the section is still blank —
+judged by everything the vault says about the item, and by the file as it
+is at that moment. There's no tool to change, extend, create or delete a
+note, and no option that would allow it. The tool descriptions tell the
+assistant to ask before offering, following "AI Responsibilities" in
+`docs/PRODUCT.md`.
+
+**Trade-off.** Correcting something the assistant wrote takes Obsidian.
+That's where the notes are meant to be written anyway.
 
 ## Learning history as an append-only log, not a field on `KnowledgeItem`
 
@@ -235,11 +344,10 @@ to record every currently-true fact on every run, and `append()`'s own
 duplicate-id check silently discards whatever hasn't changed.
 
 **Why not a field on the item.** Storing history directly on a
-`KnowledgeItem` would mean rewriting a person's Markdown note's
-frontmatter on every single sync just to append one line — exactly the
-overwrite risk `handbook.materialize` was built to avoid, given there
-is no vault loader to distinguish machine-owned data from hand-written
-prose in that same file.
+`KnowledgeItem` would mean rewriting a person's Markdown note on every
+single sync just to append one line. Notes can be updated safely now,
+which wasn't so when this was decided, but a file that changes on every
+sync is still a nuisance for whoever has it open, and in its git history.
 
 **Trade-off.** Growth and mastery are recorded as milestones, not
 per-occurrence events (solving 150 problems with the same algorithm in
@@ -265,8 +373,8 @@ changed meaning or type.
 snapshots, notebook-site fixtures, sync pipeline tests) pass completely
 unmodified as evolution was added — none of them pass the new
 arguments, so none of them see any different behavior. The test suite
-grew to 644 by adding new tests for new behavior, not by having to
-update old ones for changed behavior.
+has kept growing that way since: by adding new tests for new behavior,
+not by having to update old ones for changed behavior.
 
 **Trade-off.** Signatures accumulate optional parameters over time
 (`KnowledgeCompiler` now takes `graph`, `evolution=`, `items_by_id=`);

@@ -1,5 +1,11 @@
 # Architecture Notes: Learning Evolution
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: there is a vault loader, and a `status` somebody
+> sets in a note comes before the mastery its solve count implies
+> (`handbook.evolution.review_status`). Only solved problems count as solves.
+> The log itself works as described here.
+
 ## Where this sits
 
 `handbook.evolution` sits downstream of everything else, touching

@@ -1,9 +1,14 @@
 # Testing
 
-644 tests across roughly 74 files (`tests/`), run with `uv run pytest -q`.
-`uv run ruff check src tests` lints alongside it. This document
-describes the testing philosophy actually practiced in this codebase
-and what each recurring class of test guards against.
+About 2,100 tests in 90 files (`tests/`), run with `uv run pytest -q` in
+well under a minute. `uv run ruff check src tests` lints alongside it and
+has to come back clean. This document describes the testing philosophy
+actually practiced in this codebase and what each recurring class of test
+guards against.
+
+Many of those tests are one test run over many cases: every kind of note,
+every place in a note somebody can type in, every title that YAML could
+trip over.
 
 ## Philosophy
 
@@ -20,15 +25,41 @@ of which chunk built it:
    `docs/DESIGN_DECISIONS.md`).
 2. **New chunks are tested for what they *didn't* break, not just what
    they added.** Materialization, evolution, and the notebook site
-   each shipped alongside an assertion that every pre-existing test
-   still passed unmodified (599 → 644, in evolution's case) —
+   each shipped with every pre-existing test still passing unmodified —
    verifying the "optional field, behavior-preserving default" design
-   decision actually held, not just assuming it did.
+   decision actually held, not just assuming it did. An existing test or
+   golden file isn't changed just to make it pass.
 3. **Architectural constraints are checked by reading source, not just
    by convention.** `tests/test_learning_renderer_independence.py`
    and `tests/test_canvas_server.py` both include tests that read a
    module's own source file and assert forbidden imports/references
    are absent — see "Architectural regression tests" below.
+4. **A bug is reproduced in a failing test before it's fixed.** The
+   test stays, and its name or docstring says what used to happen.
+
+## Survival tests
+
+The rule that overrides every other one is that nothing somebody typed is
+ever lost, so it has tests of its own, in `test_typed_text_survives.py`.
+They type into every editable section of every kind of note, into the
+properties, and outside the markers, then run each thing that could
+possibly do damage — a sync with news, a sync without, a rebuild, both, a
+sync after `.handbook` went missing — and look for every one of those lines
+afterwards, in the notes and in the notebook. Another one scribbles random
+lines all over an old vault before moving it to this version.
+
+`test_notes_refresh.py` does the same one level down, for the function that
+updates a note: every edit it knows of has to count as typed.
+
+## Old vaults
+
+`tests/legacy_vaults/` holds two vaults written by the last version before
+notes were read back (commit 83061fd): a healthy one, and one that went
+through that version's `--rebuild-history`. They're real output of that
+code for a made-up account. The `legacy_vault` fixture unpacks them, and
+`test_vault_repair.py`, `test_contest_notes.py` and
+`test_note_properties.py` check that moving over repairs what was damaged
+and loses nothing.
 
 ## Unit tests
 
@@ -61,7 +92,20 @@ way a real user would: `test_sync_cli.py` calls
 real `cp-handbook` invocation runs) rather than only calling
 `pipeline.run_sync()` under it; `test_canvas_server.py` starts a real
 `ThreadingHTTPServer` on an OS-assigned port and talks to it with
-stdlib `urllib`, not by calling handler functions directly. The
+stdlib `urllib`, not by calling handler functions directly.
+
+Three more go further out:
+
+- `test_mcp_server.py` starts the MCP server in a process of its own and
+  talks to it through the `mcp` package's client, over stdio, as an
+  assistant would.
+- `test_git.py` runs the real `git`, in repositories and with settings of
+  its own, to check that a vault is committed, and that a repository
+  around it never is.
+- `test_packaging.py` builds the wheel and runs both commands from it, in
+  an unrelated folder and with a home folder of its own.
+
+The
 Codeforces-facing side of this stays offline: every test goes through
 `CodeforcesClient(transport=fake_transport)`, a plain function from
 URL to raw JSON bytes — there is no real network access anywhere in
@@ -97,8 +141,9 @@ present; determinism holds across every compiler), plus determinism
 assertions embedded in other files: `CanvasRenderer` rendering the
 same graph twice is byte-identical; `CanvasLayoutStore` serializes to
 byte-identical JSON regardless of the order positions were set in
-(`sort_keys=True`); `run_rebuild()`'s own `_verify_determinism()` hash-
-compares a rebuild against a fresh read from disk.
+(`sort_keys=True`); `run_rebuild()`'s own `_is_deterministic()` derives
+everything a second time, from what's on disk, and compares every file.
+`test_history_rebuild.py` checks that it notices when something isn't.
 
 These exist because so much of this system is designed to be
 rebuildable from scratch (the graph, the notebook site, the canvas) —
@@ -150,9 +195,11 @@ surface.
 
 | Test class | Prevents |
 |---|---|
+| Survival | A sync, rebuild, repair or migration losing something somebody typed |
+| Old vaults | An upgrade that works for new vaults only |
 | Unit | A single function/method regressing in isolation |
 | Integration | A seam between two correct modules breaking when combined |
-| End-to-end (CLI/server) | The wiring a real user depends on (argv parsing, HTTP dispatch) breaking even when the logic underneath is correct |
+| End-to-end (CLI/servers/git/wheel) | The wiring a real user depends on (argv parsing, HTTP and MCP dispatch, packaging) breaking even when the logic underneath is correct |
 | Architectural regression | A documented structural constraint (renderer independence, "the server is dumb") silently eroding over time |
 | Determinism | Two runs over identical input silently producing different output |
 | Golden/snapshot | Any unintended change to rendered output, including ones no assertion would think to check explicitly |

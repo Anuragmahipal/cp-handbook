@@ -2,10 +2,10 @@
 
 `handbook.graph` builds and queries a derived, in-memory index of
 every relationship between `KnowledgeItem`s. The vault (Markdown on
-disk, via `SyncState`/`MaterializeState`) remains the source of truth;
-`GraphBuilder(items).build()` produces a `KnowledgeGraph` fresh from
-whatever `KnowledgeItem` instances it's given. Nothing in this package
-touches the filesystem.
+disk) remains the source of truth; `GraphBuilder(items).build()` produces
+a `KnowledgeGraph` fresh from whatever `KnowledgeItem` instances it's
+given, which in practice are those of `handbook.sync.vault.load_vault()`,
+hand edits included. Nothing in this package touches the filesystem.
 
 ```python
 from handbook.graph import GraphBuilder
@@ -23,7 +23,8 @@ graph.export_json() / .export_dot() / .export_networkx()
 
 There is one node type, `handbook.graph.node.Node` — a lightweight
 projection of a `KnowledgeItem`'s identity and classification metadata
-(`id`, `kind`, `title`, `slug`, `aliases`, `tags`, `status`), never its
+(`id`, `kind`, `title`, `slug`, `aliases`, `tags`, `difficulty`,
+`status`), never its
 rendered body or free-text fields. A `Node` carries `is_shadow: bool`
 to distinguish two origins:
 
@@ -53,7 +54,8 @@ might invent itself in the future (nothing currently sets it).
 Every edge also has an `EdgeDirection` — `FORWARD` or `BIDIRECTIONAL`
 — decided by `default_direction(relation_type)`. Hierarchical relation
 types (`prerequisite`, `uses`, `contains`, ...) default `FORWARD`;
-symmetric ones (`similar_to`, `related`) default `BIDIRECTIONAL`. This
+symmetric ones (`similar_to`, `related`, `contrasts_with`) default
+`BIDIRECTIONAL`. This
 matters concretely: `Traversal.topological_sort()` and
 `.cycle_detection()` only walk `FORWARD` edges, because a
 `BIDIRECTIONAL` edge describes a symmetric relationship, not a
@@ -105,8 +107,11 @@ anything silently.
 ## How relationships are discovered
 
 A relationship becomes an edge because a `KnowledgeItem` field is
-typed as a `Relation` or `list[Relation]` — never because of a
-Markdown link, a tag co-occurrence, or any inference. `Problem.
+typed as a `Relation` or `list[Relation]` — never because of a tag
+co-occurrence or any inference. A `[[link]]` somebody typed in a note does
+count, but not because the graph knows about Markdown: the vault loader
+turns it into a relation before, one of the field its list belongs to, or
+of `related_items` if it's in a sentence. `Problem.
 algorithms`, `Problem.patterns`, `Problem.mistakes`,
 `Pattern.related_algorithms`, `Contest.problems`,
 `KnowledgeItem.prerequisites`, `KnowledgeItem.related_items`, and every

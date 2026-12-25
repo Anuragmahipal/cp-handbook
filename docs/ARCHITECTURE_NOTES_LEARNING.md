@@ -1,5 +1,11 @@
 # Learning Intermediate Representation — Architecture Notes
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: the bridge from `KnowledgeItem` to `Page` is
+> `handbook.learning.compiler`, and there are renderers —
+> `handbook.renderers.notebook` for pages. This package itself still
+> imports nothing from the rest of the project, apart from that bridge.
+
 ## Where this sits
 
 ```

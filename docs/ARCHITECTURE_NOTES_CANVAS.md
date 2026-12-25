@@ -1,5 +1,10 @@
 # Architecture Notes: The Canvas MVP (PRs 1–4, complete)
 
+> A record of why this part is the way it is, written while it was built.
+> `docs/CANVAS.md` describes it as it is now. What has changed since:
+> `load_current_graph()` reads the vault's notes, not only the saved state,
+> so the canvas shows what's written in them.
+
 ## Where this sits
 
 `handbook.renderers.canvas_renderer.CanvasRenderer` is a new leaf on

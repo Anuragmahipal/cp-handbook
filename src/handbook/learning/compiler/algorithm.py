@@ -85,8 +85,8 @@ _DEFAULT_CODE_LANGUAGE = "cpp"
 ``handbook.models.algorithm.Algorithm``) -- every code fixture already
 checked into this vault is C++, so that's the compiler's default
 rather than guessing per-item from the source text. Called out here,
-not hidden, the same way ``handbook.sync.DEVELOPER_NOTES_SYNC.md``
-calls out its own known simplifications.
+not hidden, the same way ``docs/DEVELOPER_NOTES_SYNC.md`` calls out its
+own known simplifications.
 """
 
 

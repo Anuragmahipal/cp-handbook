@@ -1,5 +1,11 @@
 # Chunk 4A — Architecture Notes
 
+> A record of why this part is the way it is, written while it was built.
+> `docs/KNOWLEDGE_GRAPH.md` describes it as it is now. What has changed
+> since: `handbook.sync.vault` reads `KnowledgeItem`s back from the vault, so
+> the graph knows what's written in the notes; and `src/mcp_server/` isn't
+> empty any more.
+
 ## Where this sits
 
 ```

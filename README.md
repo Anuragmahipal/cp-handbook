@@ -1,343 +1,359 @@
 # CP Handbook
 
-A structured, file-based knowledge base for competitive programming —
-Algorithms, Problems, Patterns, and Mistakes — stored as plain Markdown
-in a local vault, with a small Python library sitting in front of it.
+A local-first, file-based knowledge system for competitive programming.
+It turns solved Codeforces problems into a permanent, cross-linked,
+continuously-evolving notebook — instead of a pile of solved problems
+you'll never look at again.
 
-This README documents the **persistence engine**, the **knowledge model
-layer**, and the **Beautiful Note System**: the foundation every future
-feature (Search, MCP, AI workflows) will be built on top of.
+Everything is stored as plain Markdown in a directory ("vault") on your
+own machine. Nothing is sent anywhere except read-only calls to the
+public Codeforces API.
 
-## Install
+## The problem it solves
+
+Competitive programmers solve hundreds of problems and remember very
+little of it a year later. Notes, if they exist at all, are scattered,
+unlinked, and never revisited. CP Handbook exists so that every solved
+problem does three things automatically:
+
+1. Becomes a structured, permanent note (a `Problem`), not a solved
+   tab you close.
+2. Strengthens the *concepts* behind it — the Algorithm, Pattern, or
+   Mistake it was tagged with gets a real page of its own the first
+   time it's referenced, and a backlink to this problem forever.
+3. Is recorded in an append-only history, so "what did I learn this
+   month" is a fact you can look up, not something you have to
+   reconstruct from memory.
+
+The rest is up to you: the insight behind a problem is yours to write,
+in Obsidian or any editor. What you write shows up in the notebook, the
+graph and search, and nothing you typed is ever overwritten.
+
+## Major features
+
+- **Six knowledge types** — `Algorithm`, `Problem`, `Pattern`,
+  `Mistake`, `Contest`, `Topic` — stored as Markdown notes with YAML
+  frontmatter, Obsidian callouts, Mermaid relationship diagrams, and
+  Dataview queries.
+- **Codeforces sync** — `cp-handbook sync` fetches your submissions and
+  turns each problem into a `Problem` note plus, once it's solved, a
+  revision-note scaffold. Its tags become typed relations to Algorithm
+  notes, and its contest gets one note under its real name, with every
+  problem you tried linked.
+- **Your notes are read back** — hand-written sections, corrected
+  properties, links and whole notes of your own all count. See
+  [Writing in the vault](#writing-in-the-vault).
+- **Search** — `cp-handbook search` looks through titles, aliases, tags
+  and everything written in the notes.
+- **Knowledge Graph** — an in-memory, derived index of every
+  relationship between notes: lookup, traversal, ranked search,
+  duplicate detection, and JSON/DOT/NetworkX export. See
+  [`docs/KNOWLEDGE_GRAPH.md`](docs/KNOWLEDGE_GRAPH.md).
+- **Knowledge Materialization Engine** — the first time a problem
+  references "Binary Search" and no such note exists, one is created
+  automatically — title, kind, stable id, real backlinks — with its
+  free-text fields left blank for you to fill in by hand. See
+  [`docs/PIPELINE.md`](docs/PIPELINE.md).
+- **Learning Intermediate Representation (LIR) + Notebook Renderer** —
+  a renderer-independent model of "learning content" (pages, sections,
+  diagrams, memory anchors, review cues), compiled from every
+  knowledge item and rendered as static, dependency-free HTML/CSS/SVG.
+- **Notebook Site** — every compiled page gets breadcrumbs, prev/next
+  navigation, a shared chronological timeline sidebar, and real
+  cross-page hyperlinks, plus a dashboard (`Notebook/index.html`) with
+  personal statistics, a mastery breakdown, and a review queue.
+- **Learning Evolution Engine** — an append-only, idempotent JSON
+  Lines history of what was learned and when (solves, knowledge
+  growth, mastery milestones), driving the notebook's "Learning
+  History" sections and vault-wide Personal Statistics.
+- **Canvas** — a Cytoscape.js-powered, spatial view of the whole
+  knowledge graph: `cp-handbook canvas` writes a static HTML file;
+  `cp-handbook canvas --serve` runs a tiny local server so dragging a
+  node persists its position across reloads.
+- **Git history and an MCP server**, both optional: see
+  [Keep the vault in git](#keep-the-vault-in-git) and
+  [Use it from an AI assistant](#use-it-from-an-ai-assistant).
+
+## Installation
+
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
+uv run cp-handbook init
 ```
 
-Requires Python 3.12+.
+`init` asks for your Codeforces handle and a vault directory, and writes
+them to the settings file. In a checkout of this repository that's
+`config/settings.toml`; for an installed package it's
+`~/.config/cp-handbook/settings.toml` (`$XDG_CONFIG_HOME` and `%APPDATA%`
+are respected). `cp-handbook status` says which one is in use.
+
+```toml
+[vault]
+path = "/absolute/path/to/your/vault"
+
+[codeforces]
+handle = "your_handle"
+
+[git]
+auto_commit = true
+```
+
+These are all the settings there are. Anything else in the file is left
+alone.
 
 ## Quick start
+
+```bash
+uv run cp-handbook init      # prompts for a CF handle + vault directory
+uv run cp-handbook sync      # fetches your submissions, builds the vault
+uv run cp-handbook search two pointers
+uv run cp-handbook status    # what's configured and what's been synced
+uv run cp-handbook canvas    # render the current graph as canvas.html
+```
+
+`init` also works without asking:
+`cp-handbook init --handle tourist --vault ~/cp-vault`.
+
+You don't need Codeforces to try the persistence engine directly:
 
 ```python
 from handbook import Handbook
 from handbook.models import Algorithm
 
-hb = Handbook()
-
-hb.store(
-    Algorithm(
-        title="Binary Exponentiation"
-    )
-)
-```
-
-No configuration is required to try this out: if `config/settings.toml`
-has no `vault.path` set, the vault defaults to `./vault` in the current
-directory. For real usage, set `vault.path` in `config/settings.toml`,
-or pass a root explicitly:
-
-```python
-hb = Handbook(root="/path/to/my/vault")
-```
-
-## The generic `store()` API
-
-Every knowledge type is persisted the same way — the caller never
-supplies a folder, filename, or template:
-
-```python
-from handbook.models import Algorithm, Problem, Pattern, Mistake, Contest, Topic
-
+hb = Handbook()  # the vault in the settings, or ./vault without any
 hb.store(Algorithm(title="Binary Exponentiation"))
-hb.store(Problem(title="Two Sum", platform="LeetCode", contest="Easy", index="1"))
-hb.store(Pattern(title="Sliding Window"))
-hb.store(Mistake(title="Off-by-one in binary search"))
-hb.store(Contest(title="Educational Round 100", platform="Codeforces"))
-hb.store(Topic(title="Graph Theory"))
 ```
 
-`Handbook.create_algorithm(title, **fields)` still exists as a thin
-convenience wrapper, but it now just calls `store(Algorithm(...))`
-internally — there is no separate file-writing path for algorithms.
-
-## Knowledge model layer
-
-Every model inherits `KnowledgeItem`, which carries the metadata that's
-meaningful for *any* CP knowledge object:
-
-* **identity** — `id`, `title`, `aliases`, and a computed `slug`
-  (the same canonical, filesystem-safe identifier storage uses for
-  filenames — derived once, not recomputed independently elsewhere).
-* **classification** — `tags`, `difficulty` (`Difficulty` enum),
-  `status` (`KnowledgeStatus` enum).
-* **provenance** — `sources`, `references`.
-* **relationships** — `prerequisites` and `related_items`: lists of
-  first-class `Relation(target, type, note)` objects, not free-form
-  Markdown links. Every type-specific relationship field (`Problem.algorithms`,
-  `Pattern.related_algorithms`, `Contest.problems`, ...) is `list[Relation]`
-  too, using the same `RelationType` vocabulary (`prerequisite`, `uses`,
-  `appears_in`, `contains`, ...). Plain strings are also accepted as
-  shorthand — `algorithms=["Binary Search"]` becomes
-  `[Relation(target="Binary Search", type=RelationType.USES)]` automatically.
-* **free text** — `notes`.
-* **timestamps** — `created_at`, `updated_at`.
-
-Six concrete types build on this: `Algorithm`, `Problem`, `Pattern`,
-`Mistake`, `Contest`, `Topic` — see `src/handbook/models/*.py` for each
-type's own fields. Enums live in `models/enums.py` and are lenient:
-`Platform("cf")` and `Platform("Codeforces")` both resolve to
-`Platform.CODEFORCES`, so callers (human or AI) don't need to know the
-exact canonical spelling, but every stored object still ends up with one
-canonical, typed value rather than a free-form string.
-
-```python
-lca = Algorithm(title="LCA", prerequisites=["Binary Lifting"])
-hld = Algorithm(title="Heavy-Light Decomposition", prerequisites=["LCA"])
-```
-
-`lca.prerequisites[0]` is `Relation(target="Binary Lifting", type=RelationType.PREREQUISITE)`
-— a typed edge a future graph/search layer can walk directly, not a
-Markdown `[[Binary Lifting]]` link to be parsed later.
-
-## Beautiful Note System
-
-`Algorithm`, `Problem`, `Pattern`, `Mistake`, and `Contest` render as
-production-quality Obsidian notes, not flat field dumps. (`Topic` keeps
-its plain Chunk 2 template — it's outside this pass's scope.) Every
-note follows the same visual hierarchy:
+## Typical workflow
 
 ```
-# <emoji> Title
-
-> [!tip]+ Quick Facts             <- always expanded, scalar metadata at a glance
-> [!abstract]+ <Primary prose>    <- the main editable write-up, expanded by default
-> [!example]- <Supplementary>     <- collapsed: code, full lists -- progressive disclosure
-> [!example]- 🗺️ Relationships     <- collapsed: bullet list + Mermaid graph (only if non-empty)
-> [!info]- 🔎 Live Cross-References (Dataview)   <- collapsed Dataview query
-> [!quote]- 📚 Sources & References              <- collapsed, only if present
----
-> [!info]- 📋 Metadata             <- shared footer: id / slug / kind / created / updated
-```
-
-* **Callouts + collapsible sections** — every section is an Obsidian
-  callout (`> [!type]`); supplementary ones default collapsed (`]-`),
-  primary content defaults expanded (`]+`), giving progressive
-  disclosure without hiding anything.
-* **Mermaid** — a `prerequisites`/`related_*` relation list becomes a
-  `graph LR` diagram (e.g. `LCA -->|prerequisite| "Heavy-Light
-  Decomposition"`), generated straight from the item's own `Relation`
-  data. Only rendered when there's at least one relation; skipped
-  otherwise rather than showing an empty graph.
-* **Dataview** — each type emits a fenced `dataview` query block (e.g.
-  "Problems that use this algorithm", "Other mistakes in the same
-  category"). These are plain query *text* resolved by Obsidian's
-  Dataview plugin at view time — the handbook itself does no querying,
-  indexing, or search.
-* **AI-managed sections** — free-form prose fields (an algorithm's
-  `intuition`, a mistake's `cause`) are wrapped in
-  `<!-- ai:<field>:start/end -->` HTML-comment markers: invisible in
-  Obsidian's reading view, and a clear, greppable boundary around
-  hand-written content that's meant to persist and accumulate, as
-  opposed to the structured/generated sections around it (frontmatter,
-  relationship lists, the metadata footer) which are safe to fully
-  regenerate on every render. Storage doesn't yet do read-merge-write
-  on top of these markers — that's future work, not this chunk's — but
-  the scaffolding is there.
-* **Reusable rendering helpers** — `handbook/renderers/filters.py`
-  (blockquote formatting, Mermaid label escaping, status/difficulty/
-  platform emoji, date/duration formatting) is registered once as Jinja
-  filters in `template_engine.py` and used by every template, so a
-  callout or a date looks identical everywhere instead of drifting
-  template-by-template.
-* **Template inheritance** — every dedicated template extends
-  `templates/_shared/layout.md.j2` for the one piece that's genuinely
-  identical everywhere (the closing metadata callout); `templates/_shared/macros.j2`
-  holds the reusable Jinja macros (`relation_list`, `relationship_diagram`,
-  `metadata_footer`). Frontmatter and body stay per-type, since forcing a
-  single shared shape onto genuinely different fields would hurt
-  readability more than it'd save.
-
-Rendering stays independent from storage: nothing above changes what
-`Handbook.store()`, `StorageEngine`, or the public `Renderer`/
-`MarkdownRenderer` API look like from the outside.
-
-## Architecture
-
-```
-Handbook.store(item)
+solve a problem on Codeforces
         │
-        ├─ resolve_folder(item)         core/folders.py   -> "Algorithms" / "Problems" / ...
-        ├─ storage.plan(item, ...)      core/storage.py   -> where it goes + resolved metadata
-        ├─ renderer.render(plan.item)   renderers/*.py    -> the actual file content (opaque string)
-        └─ storage.commit(plan, content)                  -> atomic write + index update
+        ▼
+cp-handbook sync
+        │
+        ├─ new Problem note + revision-note scaffold
+        ├─ an algorithm, pattern or mistake that's mentioned for the
+        │  first time gets a materialized stub note of its own
+        ├─ its contest's note gets the problem added to its list
+        ├─ everything you wrote since the last time is read
+        ├─ Learning Evolution log gets new solve/growth/mastery events
+        └─ Notebook site rebuilt: every page recompiled + relinked,
+           dashboard and timeline refreshed
+        │
+        ▼
+open <vault>/Notebook/index.html to review, or
+cp-handbook canvas --serve to explore the graph spatially
+        │
+        ▼
+write down the insight, the pitfall, the mistake — in Obsidian,
+in whichever note it belongs — and find it in the notebook after
+the next sync
 ```
 
-* **`core/folders.py`** — the single registry mapping a knowledge type to
-  its vault subfolder. Adding a new type is one new entry here.
-* **`core/renderer.py`** — an abstract `Renderer` interface
-  (`render(item) -> str`, plus an `extension`). `MarkdownRenderer` is the
-  only implementation today; HTML/JSON/PDF renderers can be added later
-  without touching storage at all.
-* **`core/storage.py`** — `StorageEngine` is the only code that touches
-  the filesystem. It never looks inside the `content` string it's asked
-  to write — it just decides *where* content goes and *whether* a write
-  is allowed, then writes it atomically. See "Duplicate policy" below.
-* **`core/index.py`** — a small JSON index (`<vault>/.handbook/index.json`)
-  that lets storage answer "have I seen this id before?" and "is this
-  filename taken?" in O(1), without parsing any rendered file. This is
-  what keeps storage format-agnostic.
+Every step of `sync` is safe to re-run: already-imported submissions,
+already-solved problems, and already-materialized notes are never
+reprocessed or duplicated.
 
-## Duplicate policy
+## Writing in the vault
 
-Checked in this order, every time `store()` is called:
+The notes are yours to edit. All of this reaches the notebook, the graph
+and search:
 
-1. **Same `id` (UUID) as something already in the vault → same object.**
-   Treated as an update: the file is rewritten, `created_at` is
-   preserved from the first time this id was stored, `updated_at` is
-   refreshed to now. If the title changed (and so the filename would
-   change), the item is relocated and its old file is removed.
-2. **Same title/slug as an existing item, but a different id → collision.**
-   * `overwrite=False` (default): rejected with `DuplicateItemError`,
-     nothing is written.
-   * `overwrite=True`: the existing file is fully replaced.
-3. **Neither → a brand new item is written.**
+- **Any section**, whether you write between the `<!-- ai:… -->` comments,
+  below them, or under a heading of your own.
+- **Properties**: a corrected title, a rating, tags, aliases. Setting
+  `status` to `Needs Review` puts the note in the review queue;
+  `Mastered` or `Archived` takes it out.
+- **Links**: `[[Binary Search]]` in a sentence connects the two notes just
+  like an entry in a list does.
+- **Notes of your own**, in any of the vault's folders. A file
+  `Mistakes/Off by one.md` with nothing but text in it is a mistake like
+  any other. A second note about something that already has one adds to it.
 
-## Folder layout
+Where you and Codeforces disagree, you're right — except about what
+follows from your submissions: whether a problem is solved, how many
+attempts it took, and when.
 
-```
-Algorithm -> Algorithms/
-Problem   -> Problems/
-Pattern   -> Patterns/
-Mistake   -> Mistakes/
-Contest   -> Contests/
-Topic     -> Topics/
-```
+A sync only ever changes lines it generated itself, and only while they're
+still exactly what it wrote. A note that's half-edited is left alone and
+named in a warning. A note you delete stays deleted (`sync
+--rebuild-history` is the one thing that writes a missing problem note
+again), and notes the handbook itself has no more use for, such as the
+second copy of a contest that earlier versions wrote, are moved to
+`.handbook/removed/`, never deleted.
 
-## Knowledge Graph
-
-The handbook is no longer just a collection of rendered Markdown files
-— `handbook.graph` builds an in-memory **Knowledge Graph** on top of the
-knowledge model layer: the canonical runtime representation of every
-relationship, used by search, duplicate detection, and any future
-feature that needs to walk the vault's structure without re-parsing
-Markdown.
-
-The graph is a **derived index** — the vault remains the source of
-truth. Nothing in this layer touches the filesystem; `GraphBuilder`
-takes a list of already-parsed `KnowledgeItem` objects (however they got
-loaded) and produces a `KnowledgeGraph`:
-
-```python
-from handbook.graph import GraphBuilder
-
-graph = GraphBuilder(items).build()
-
-graph.get("Binary Lifting")                    # by id, slug, alias, or title
-graph.related("Two Sum")                        # every edge touching a node
-graph.backlinks("Segment Tree")                  # computed from edges, never from Markdown
-graph.reachable(problem.id)                      # everything reachable in the graph
-graph.shortest_path(a.id, b.id)
-graph.topological_sort()                         # raises GraphCycleError if not a DAG
-
-graph.search_engine().search("segment tree")
-graph.duplicate_detector().find_duplicates()
-
-graph.export_json()
-graph.export_dot()
-graph.export_networkx()                          # nx.node_link_graph(...)-compatible dict
-```
-
-* **`graph/node.py`, `graph/edge.py`** — `Node` is a lightweight
-  projection of a `KnowledgeItem`'s identity/classification metadata
-  (never its rendered body). `Edge` is a typed, directed connection
-  derived from a `Relation`, carrying confidence, provenance, and a
-  `derived` flag for edges the graph invents itself later. Multiple
-  edges between the same pair of nodes are supported.
-* **`graph/index.py`** — `GraphIndex` is the single in-memory store of
-  nodes/edges and every lookup index (id, slug, alias, title, tag, kind,
-  status, adjacency) built on top of them. Every other class below reads
-  from one `GraphIndex` rather than keeping its own copy of the data.
-* **`graph/resolver.py`** — `Resolver` turns a raw `Relation.target`
-  string into a node: id → slug → alias → title, in that order, falling
-  back to a deterministic **shadow node** for anything unresolved, so a
-  dangling reference stays queryable instead of disappearing.
-* **`graph/builder.py`** — `GraphBuilder` discovers every
-  `list[Relation]` field on an item *generically*, via its Pydantic
-  schema, rather than hardcoding `Problem.algorithms`,
-  `Contest.problems`, etc. one by one — a new knowledge type can add a
-  new relation field without this class ever changing. `update()`
-  supports incremental rebuilds: recomputing just the edges sourced by
-  the items that changed.
-* **`graph/traversal.py`** — `Traversal` is pure, read-only graph
-  algorithms (`neighbors`, `reachable`, `shortest_path`,
-  `topological_sort`, `cycle_detection`, `subgraph`, ...), kept
-  deliberately separate from construction. `topological_sort` and
-  `cycle_detection` only consider `FORWARD` edges — a `BIDIRECTIONAL`
-  edge (`similar_to`, `related`) describes a symmetric relationship, not
-  a hierarchy, and would make any pair it connects trivially cyclic.
-* **`graph/search.py`** — `SearchEngine` ranks title/alias/tag/metadata
-  matches (exact → prefix → substring → fuzzy), plus dedicated
-  `prefix()` and `by_relation()` (relation-type queries) methods.
-* **`graph/duplicates.py`** — `DuplicateDetector` finds duplicate
-  titles, duplicate aliases, near-duplicate names (string similarity),
-  and duplicate edges. `extra_detectors` is the seam a future semantic/
-  embeddings-based detector plugs into without this class changing.
-* **`graph/export.py`** — `Exporter` serializes to JSON, Graphviz DOT,
-  and a NetworkX-compatible node-link structure, independent of every
-  algorithm above it.
-* **`graph/graph.py`** — `KnowledgeGraph` composes all of the above into
-  one convenient facade.
-
-
-
-## Codeforces Sync
-
-This is the project's first end-to-end usable workflow: solve a problem
-on Codeforces, and get a stored knowledge-base entry plus a revision
-note out the other end, with zero manual note-taking.
+## Keep the vault in git
 
 ```bash
-uv run cp-handbook init    # configure your Codeforces handle + vault location
-uv run cp-handbook sync    # fetch newly accepted submissions, update the vault
-uv run cp-handbook status  # see what's configured and what's been synced
+uv run cp-handbook init --git
 ```
 
-`sync` runs the full pipeline for every newly accepted submission,
-using the *existing* engine at every stage — nothing here reimplements
-storage, rendering, or the graph:
+makes the vault a git repository of its own. From then on every sync that
+changed something is committed to it, with a message like `Sync tourist: 2
+solved, 1 attempted`, and so is whatever you wrote since the last one. It
+never pushes.
 
-```text
-Submission (Codeforces)
-    -> Problem object     (handbook.sync.mapping: rating -> Difficulty,
-                            participantType -> ProblemSource, tags ->
-                            algorithm topic names)
-    -> Knowledge object    (models.Problem, a real KnowledgeItem)
-    -> Store               (Handbook.store — same path Chunk 2/3 use)
-    -> Graph update         (GraphBuilder, rebuilt over every problem
-                            synced so far, not just this run's)
-    -> Revision note        (a concise, structured intermediate format —
-                            see below — written to `Revision Notes/`)
+It only acts when the vault folder is itself the root of a repository. A
+vault inside another repository, like the `vault/` folder of this checkout,
+is left alone. `auto_commit = false` in the settings turns it off, and if
+git can't commit for some reason, you get a warning and the sync is still
+fine.
+
+## Use it from an AI assistant
+
+`cp-handbook-mcp` is an [MCP](https://modelcontextprotocol.io) server that
+lets an assistant look things up in your vault. For Claude Code:
+
+```bash
+claude mcp add --transport stdio --scope user cp-handbook -- \
+    uv --directory /path/to/cp-handbook run cp-handbook-mcp
 ```
 
-Sync is safe to run repeatedly: a submission id already recorded is
-never reprocessed, and re-solving an already-known problem (say, in a
-different language) never creates a second note. State lives at
-`<vault>/.handbook/sync/state.json`, following the same "small JSON
-file, atomic write" convention `handbook.core.index` already
-established.
+Other clients, such as Claude Desktop, take the same as JSON:
 
-**Revision notes are intentionally not final notes.** Only what's
-mechanically derivable from Codeforces' own data is filled in
-automatically — the problem's metadata, its tags/rating as a
-"recognition" cue, and a factual count of failed attempts before the
-AC. The sections that require actually understanding the solution
-(**Core Idea**, **Complexity**, **Key Observation**, **Implementation
-Trick**) are left blank, marked clearly in the rendered Markdown, for a
-human to fill in while converting the note into a handwritten one. This
-prototype does no AI reasoning and does no handwriting generation —
-both are explicitly future work; see `handbook/sync/revision_note.py`
-for the intermediate format a future handwriting renderer would
-consume.
+```json
+{
+  "mcpServers": {
+    "cp-handbook": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/cp-handbook", "run", "cp-handbook-mcp"]
+    }
+  }
+}
+```
+
+It uses the vault in the settings, or another one with `--vault PATH`.
+
+| Tool | What it does |
+|---|---|
+| `search_notes` | The same search as `cp-handbook search` |
+| `read_note` | A note in full, and which of its sections are still blank |
+| `related_notes` | What a note links to, and what links back to it |
+| `review_queue` | What's due for revision, and why |
+| `recurring_mistakes` | The mistakes you keep making, and where |
+| `fill_section` | Takes something down for you in a section that's still blank |
+
+`fill_section` is the only one that writes, and it's refused as soon as
+there's anything in that section. The assistant is told to help you think
+and not to write your insights for you, as
+[`docs/PRODUCT.md`](docs/PRODUCT.md) has it.
+
+The server itself runs on your machine and sends nothing anywhere. But
+what an assistant reads through it goes to whoever runs that assistant.
+
+## Project structure
+
+```
+src/handbook/
+    models/           CP domain model: Algorithm, Problem, Pattern, Mistake,
+                      Contest, Topic, Relation, and every enum
+    core/             persistence engine: folder resolution, storage, the
+                      Renderer interface, the id/path index
+    notes/            reads notes back, and updates them without touching
+                      what was typed
+    renderers/        MarkdownRenderer (Obsidian notes), the notebook/
+                      subpackage (HTML/CSS/SVG), canvas_renderer.py
+    templates/        Jinja2 templates for the Markdown renderer
+    graph/            the Knowledge Graph: index, resolver, traversal,
+                      search, duplicate detection, export
+    learning/         the Learning Intermediate Representation (LIR) and
+                      its compiler/ subpackage (Knowledge -> LIR)
+    materialize/      the Knowledge Materialization Engine
+    evolution/        the Learning Evolution Engine (append-only history)
+    canvas/           the layout-position store + the embedded HTTP server
+    sync/             the Codeforces client, mapping, CLI, the vault
+                      loader, and the pipeline that orchestrates all of it
+    utils/            filesystem, slug and link helpers
+    handbook.py       Handbook: store, create, refresh and edit notes
+    config.py         where the settings are, and what they say
+    search.py         search over titles, tags and the text of the notes
+    fill.py           writing into a blank section, and nowhere else
+    git.py            committing the vault
+src/mcp_server/       the MCP server
+examples/             checked-in LIR fixtures used by golden tests
+tests/                about 2,100 tests in 90 files
+docs/                 the documentation
+config/settings.toml  vault path, Codeforces handle, git auto-commit
+```
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how these
+packages depend on each other and why they're divided this way.
+
+## Current limitations
+
+- **Codeforces only.** Adding another judge means writing its own
+  client alongside `handbook/sync/codeforces.py` and its own mapping
+  module; nothing downstream of a `Problem` needs to change. You can
+  write down a problem from anywhere by hand, though.
+- **The notebook is as current as the last sync.** Search, the canvas
+  and the MCP server read your notes as they are; the HTML pages are
+  written by `sync` and `sync --rebuild-history`.
+- **Mastery has no recency decay.** `mastery_for_count()` is a fixed
+  threshold table (0 solves → New, 1–2 → Learning, 3–4 → Due, 5+ →
+  Mastered) anchored to solve count, not wall-clock time. A real
+  spaced-repetition scheduler is future work. A `status` you set
+  yourself overrides it.
+- **A `Topic` has a note but no notebook page.** It's searchable and in
+  the graph.
+- **The canvas server is a local dev tool, not a service.** No auth,
+  no request-size limits, binds to `127.0.0.1` only, and rebuilds the
+  full graph on every request.
+- **Single user, single machine.** No sync-across-devices, no
+  multi-user support, no cloud storage.
+
+## Screenshots
+
+All of these are of a made-up account.
+
+A problem's page: what was written in its note and its revision note, and
+what it's linked to.
+
+![Problem page](screenshots/problem_page_with_contest_and_links.png)
+
+An algorithm's page, with the learning history the Learning Evolution
+Engine adds:
+
+![Algorithm page](screenshots/evolved_algorithm_page.png)
+
+The top of the dashboard — statistics, weak areas and the review queue:
+
+![Notebook dashboard](screenshots/notebook_dashboard.png)
+
+A materialized page, before anybody wrote anything in its note:
+
+![Materialized algorithm page](screenshots/materialized_algorithm_page.png)
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — packages, data
+  flow, dependency direction.
+- [`docs/PIPELINE.md`](docs/PIPELINE.md) — exactly what each CLI
+  command does, stage by stage.
+- [`docs/KNOWLEDGE_GRAPH.md`](docs/KNOWLEDGE_GRAPH.md) — node/edge
+  types, invariants, shadow nodes.
+- [`docs/CANVAS.md`](docs/CANVAS.md) — the canvas renderer, server,
+  and layout store.
+- [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md) — the
+  significant architectural choices and their trade-offs.
+- [`docs/DEVELOPER_NOTES_SYNC.md`](docs/DEVELOPER_NOTES_SYNC.md) — why
+  the Codeforces sync works the way it does.
+- [`docs/TESTING.md`](docs/TESTING.md) — testing philosophy and what
+  each test class guards against.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — Version 1 (this) vs. Version
+  2 (direction only).
+- [`docs/RETROSPECTIVE.md`](docs/RETROSPECTIVE.md) — what worked,
+  what was rejected, what would change.
+
+The per-chunk engineering notes (`docs/ARCHITECTURE_NOTES_*.md`) are
+historical primary sources: they were written as each subsystem was
+built, with more detail than the documents above. Each says at the top
+what has changed since. [`docs/MANIFESTO.md`](docs/MANIFESTO.md),
+[`docs/PRODUCT.md`](docs/PRODUCT.md) and
+[`PROJECT_DIRECTION.md`](PROJECT_DIRECTION.md) are product-vision
+documents, not architecture.
 
 ## Testing
 
@@ -346,42 +362,4 @@ uv run pytest -q
 uv run ruff check src tests
 ```
 
-## Out of scope
-
-**Knowledge model layer (Chunk 2):** revision scheduling, duplicate
-detection beyond the id/slug policy above, and resolving `Relation`
-data into an actual traversable graph or search index are not
-implemented — the models are built *for* those features, not as them.
-
-**Beautiful Note System (Chunk 3):** search, MCP, AI workflows (writing
-or merging content into the `<!-- ai:*:start/end -->` sections), graph
-indexing, and duplicate detection are explicitly not part of this pass.
-Mermaid diagrams and Dataview queries are rendered as static text from
-each item's own fields; nothing here builds a cross-note index, and
-storage still does not read a file back before overwriting it.
-
-**Knowledge Graph (Chunk 4A):** dashboards, a recommendation engine,
-learning paths, a revision engine, weak-topic discovery, AI/embeddings/
-LLM-backed semantic duplicate detection, and MCP are all explicitly not
-part of this pass — this chunk is the graph *engine* those features will
-be built on top of, not any of the features themselves. `DuplicateDetector`
-is exact/fuzzy-string-based only, with a pluggable seam
-(`extra_detectors`) for a later semantic pass. The graph is also not yet
-wired up to a real vault loader — `GraphBuilder` takes `KnowledgeItem`
-instances directly; reading them back from the Markdown vault on disk is
-future work.
-
-**Codeforces Sync:** AI reasoning, MCP, handwriting generation, and any
-recommendation engine are explicitly not part of this pass. Revision
-notes leave Core Idea/Complexity/Key Observation/Implementation Trick
-blank by design — no attempt is made to infer them, mechanically or
-otherwise. Only `Problem` KnowledgeItems are created (no `Algorithm`/
-`Pattern`/`Mistake` items); tags become `Problem.algorithms` relations
-by name, which the graph resolves to shadow nodes until a real note for
-that topic exists. There's still no vault loader: the graph is rebuilt
-each run from `SyncState`'s own record of previously-synced problems,
-not by reading the vault's rendered Markdown back in. Contest names are
-not resolved (the numeric Codeforces contest id is used as-is) — a
-`contest.list` lookup would be a natural, cheap follow-up. Only
-Codeforces is supported; other judges (AtCoder, LeetCode, etc.) would
-need their own client alongside `handbook.sync.codeforces`.
+See [`docs/TESTING.md`](docs/TESTING.md).
