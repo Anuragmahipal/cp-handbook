@@ -73,6 +73,8 @@ class SyncReport:
     materialization: MaterializationReport | None = None
     notebook_site: NotebookSiteReport | None = None
     evolution: EvolutionReport | None = None
+    attempted: list[Problem] = field(default_factory=list)
+    """Problems tried for the first time, and not solved yet."""
     updated: list[Problem] = field(default_factory=list)
     """Problems whose note was brought up to date with Codeforces."""
     repaired: list[Problem] = field(default_factory=list)
@@ -141,6 +143,7 @@ def run_sync(
         materialization=derived.materialization,
         notebook_site=derived.notebook_site,
         evolution=derived.evolution,
+        attempted=problems.attempted,
         updated=problems.updated,
         repaired=problems.repaired,
         warnings=_each_once(unnamed, problems.warnings, derived.warnings),

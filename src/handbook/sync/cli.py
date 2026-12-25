@@ -16,9 +16,10 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
+from handbook import git
 from handbook.canvas import run_server
 from handbook.core.folders import knowledge_folders
-from handbook.exceptions import ConfigurationError
+from handbook.exceptions import ConfigurationError, GitError
 from handbook.models import Problem
 from handbook.renderers.canvas_renderer import CanvasRenderer
 from handbook.search import search
@@ -41,6 +42,9 @@ from handbook.utils.filesystem import ensure_directory
 
 console = Console()
 
+_LISTED_IN_COMMIT = 20
+"""How many problems a commit message lists by name."""
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -54,6 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     init_parser.add_argument("--handle", help="Codeforces handle.")
     init_parser.add_argument("--vault", help="Vault directory.")
+    init_parser.add_argument(
+        "--git",
+        action="store_true",
+        help=(
+            "Make the vault a git repository of its own, so that every sync can "
+            "be committed to it. Nothing is ever pushed."
+        ),
+    )
 
     sync_parser = subparsers.add_parser(
         "sync", help="Fetch new accepted submissions and update the vault."
@@ -193,10 +205,71 @@ def cmd_init(args: argparse.Namespace, *, config_path: Path | None = None) -> in
         f"and vault at [bold]{vault_path}[/bold]."
     )
     console.print(f"  Config written to {config.config_path}")
+    failed = _start_repository(SyncConfig.load(config_path)) if args.git else 0
     console.print(
         "\nRun [bold]cp-handbook sync[/bold] to fetch your accepted submissions."
     )
+    return failed
+
+
+def _start_repository(config: SyncConfig) -> int:
+    """Make the vault a repository, and commit what's in it already, so that
+    the next sync's changes can be told from what was there before."""
+    vault = config.vault_path
+    assert vault is not None
+    try:
+        if git.is_repository(vault):
+            console.print("  The vault is a git repository already.")
+        else:
+            git.create_repository(vault)
+            console.print("  The vault is a git repository now.")
+            git.commit_vault(vault, "Start keeping the vault's history")
+    except GitError as error:
+        console.print(f"[yellow]\u26a0 Git: {escape(str(error))}.[/yellow]")
+        return 1
+    console.print(f"  Git: {_git_status(config)}")
     return 0
+
+
+def _commit_vault(config: SyncConfig, message: str) -> None:
+    """Commit what changed, if the settings ask for it and the vault is a
+    repository. Whatever goes wrong here, the sync itself is done."""
+    vault = config.vault_path
+    if not config.auto_commit or vault is None or not git.is_repository(vault):
+        return
+    try:
+        commit = git.commit_vault(vault, message)
+    except GitError as error:
+        console.print(
+            f"[yellow]\u26a0 Vault not committed: {escape(str(error))}.[/yellow]"
+        )
+        return
+    if commit is not None:
+        subject = message.partition("\n")[0]
+        console.print(f"Committed to the vault: {commit} {escape(subject)}")
+
+
+def _commit_message(report: SyncReport) -> str:
+    """What was synced: the counts in the subject, the problems below it."""
+    changes = {
+        "solved": [synced.item for synced in report.imported],
+        "attempted": report.attempted,
+        "updated": report.updated,
+        "repaired": report.repaired,
+    }
+    counts = [f"{len(found)} {what}" for what, found in changes.items() if found]
+    lines = [f"Sync {report.handle}" + (f": {', '.join(counts)}" if counts else "")]
+    for what, found in changes.items():
+        if not found:
+            continue
+        lines += ["", f"{what.capitalize()}:"]
+        lines += [
+            f"- {problem.contest_id or ''}{problem.index} {problem.title}"
+            for problem in found[:_LISTED_IN_COMMIT]
+        ]
+        if len(found) > _LISTED_IN_COMMIT:
+            lines.append(f"- and {len(found) - _LISTED_IN_COMMIT} more")
+    return "\n".join(lines)
 
 
 def _prompt(label: str, *, default: str | None) -> str:
@@ -236,6 +309,7 @@ def cmd_sync(
             console.print(f"[red]Rebuild failed:[/red] {exc}")
             return 1
         _print_rebuild_report(report)
+        _commit_vault(config, f"Rebuild the history of {handle}")
         return 0
 
     console.print(f"Syncing [bold]{handle}[/bold] -> {config.vault_path} ...")
@@ -251,6 +325,7 @@ def cmd_sync(
         return 1
 
     _print_report(report)
+    _commit_vault(config, _commit_message(report))
     return 0
 
 
@@ -275,6 +350,8 @@ def _print_report(report: SyncReport) -> None:
     else:
         console.print("No new problems to import.")
 
+    if report.attempted:
+        console.print(f"Attempted, not solved yet: {_titles(report.attempted)}")
     if report.updated:
         console.print(f"Updated: {_titles(report.updated)}")
     _print_repairs(report.repaired)
@@ -414,6 +491,7 @@ def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> 
         return 0
 
     assert config.vault_path is not None
+    table.add_row("Git", _git_status(config))
     state = SyncState(config.vault_path)
     table.add_row("Known problems", str(state.problem_count()))
     table.add_row("Imported submissions", str(state.imported_count()))
@@ -430,6 +508,16 @@ def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> 
             "\nRun [bold]cp-handbook sync[/bold] to fetch your accepted submissions."
         )
     return 0
+
+
+def _git_status(config: SyncConfig) -> str:
+    """Are syncs committed, and if not, what's in the way?"""
+    assert config.vault_path is not None
+    if not config.auto_commit:
+        return "syncs aren't committed (auto_commit is off in the settings)"
+    if not git.is_repository(config.vault_path):
+        return "the vault isn't a repository (cp-handbook init --git makes it one)"
+    return "every sync is committed to the vault"
 
 
 def cmd_canvas(args: argparse.Namespace, *, config_path: Path | None = None) -> int:

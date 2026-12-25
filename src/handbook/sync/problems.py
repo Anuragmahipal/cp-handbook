@@ -87,6 +87,8 @@ class ProblemChanges:
 
     imported: list[SyncedProblem] = field(default_factory=list)
     """Newly solved problems: first seen solved, or solved at last."""
+    attempted: list[Problem] = field(default_factory=list)
+    """Problems tried for the first time, and not solved yet."""
     updated: list[Problem] = field(default_factory=list)
     repaired: list[Problem] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -173,6 +175,7 @@ class ProblemNotes:
 
     def _sync_one(self, key: str, submission: CFSubmission, fetched: Problem) -> None:
         saved = self._intact(key)
+        is_new = not self._state.has_problem(key)
         changed = False
         if saved is None:
             item = self._settle(key, fetched, fetched.submissions)
@@ -194,6 +197,8 @@ class ProblemNotes:
                     note_paths=write_revision_note(self._handbook.root, note),
                 )
             )
+        elif is_new and not submission.accepted:
+            self._changes.attempted.append(item)
         elif changed:
             self._changes.updated.append(item)
 

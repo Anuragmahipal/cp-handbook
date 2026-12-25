@@ -40,3 +40,10 @@ class NoteError(HandbookError):
     The message completes the sentence "this file ..." -- it is always
     shown next to the file's name, never on its own.
     """
+
+
+class GitError(HandbookError):
+    """Raised when the vault couldn't be committed (see :mod:`handbook.git`).
+
+    The message says why, in words that fit behind "not committed: ".
+    """
