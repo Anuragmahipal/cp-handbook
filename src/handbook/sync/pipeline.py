@@ -165,6 +165,8 @@ class RebuildReport:
     """True if deriving everything a second time, from what the rebuild
     left on disk, produced the same bytes."""
     repaired: list[Problem] = field(default_factory=list)
+    restored: list[Problem] = field(default_factory=list)
+    """Problems whose note was missing and was written again."""
     warnings: list[str] = field(default_factory=list)
 
 
@@ -214,6 +216,7 @@ def run_rebuild(
         graph_edge_count=len(derived.graph.edges()),
         deterministic=_is_deterministic(vault_root),
         repaired=problems.repaired,
+        restored=problems.restored,
         warnings=_each_once(problems.warnings, derived.warnings),
     )
 

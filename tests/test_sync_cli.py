@@ -414,3 +414,40 @@ def test_problems_that_look_alike_are_named(
         "\u26a0 Possibly the same problem twice: "
         "Binary Exponentiation / Binary Exponentation"
     ]
+
+
+def test_a_rebuild_says_which_notes_it_wrote_again(
+    tmp_path: Path, cf_submission_payload, capsys
+):
+    config_path, vault_path = tmp_path / "settings.toml", tmp_path / "vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+    client = _client([cf_submission_payload(id=1)])
+    main(["sync"], config_path=config_path, client=client)
+    (vault_path / "Problems" / "sample-problem.md").unlink()
+
+    main(["sync", "--rebuild-history"], config_path=config_path)
+    assert "Written again, having no note: Sample Problem" in capsys.readouterr().out
+
+    main(["sync", "--rebuild-history"], config_path=config_path)
+    assert "Written again" not in capsys.readouterr().out
+
+
+def test_the_link_to_the_canvas_works_with_a_space_in_the_path(
+    tmp_path: Path, capsys, monkeypatch
+):
+    monkeypatch.setattr("handbook.sync.cli.console.width", 1000, raising=False)
+    config_path, vault_path = tmp_path / "settings.toml", tmp_path / "my vault"
+    main(
+        ["init", "--handle", "tourist", "--vault", str(vault_path)],
+        config_path=config_path,
+    )
+
+    main(["canvas"], config_path=config_path)
+
+    canvas = vault_path / ".handbook" / "canvas" / "canvas.html"
+    assert canvas.exists()
+    assert canvas.as_uri() in capsys.readouterr().out
+    assert " " not in canvas.as_uri()

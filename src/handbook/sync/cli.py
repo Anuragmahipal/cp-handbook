@@ -409,6 +409,8 @@ def _print_rebuild_report(report: RebuildReport) -> None:
         f"({report.solved_problems} solved, {report.unsolved_problems} unsolved) "
         f"from {report.total_submissions} submissions."
     )
+    if report.restored:
+        console.print(f"Written again, having no note: {_titles(report.restored)}")
     _print_repairs(report.repaired)
     _print_warnings(report.warnings)
     if report.deterministic:
@@ -578,7 +580,7 @@ def cmd_canvas(args: argparse.Namespace, *, config_path: Path | None = None) -> 
         f"Canvas rendered: [bold]{len(graph)}[/bold] node(s), "
         f"[bold]{len(graph.edges())}[/bold] edge(s) -> {path}"
     )
-    console.print(f"Open it in a browser: [bold]file://{path}[/bold]")
+    console.print(f"Open it in a browser: [bold]{path.resolve().as_uri()}[/bold]")
     return 0
 
 

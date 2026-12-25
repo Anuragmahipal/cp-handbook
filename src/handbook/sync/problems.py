@@ -91,6 +91,8 @@ class ProblemChanges:
     """Problems tried for the first time, and not solved yet."""
     updated: list[Problem] = field(default_factory=list)
     repaired: list[Problem] = field(default_factory=list)
+    restored: list[Problem] = field(default_factory=list)
+    """Problems whose note was missing, and is there again."""
     warnings: list[str] = field(default_factory=list)
 
 
@@ -157,7 +159,9 @@ class ProblemNotes:
                 continue
             item = _updated(saved, submissions=submissions) if submissions else saved
             if self._handbook.note_path(saved.id) is None:
-                self._write(key, item)
+                written = self._write(key, item)
+                if self._handbook.note_path(written.id) is not None:
+                    self._changes.restored.append(written)
             elif _shown(item) != _shown(saved):
                 if self._refresh(key, item, previous=saved) is not None:
                     self._changes.updated.append(item)
