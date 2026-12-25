@@ -99,17 +99,21 @@ class ProblemNotes:
         self._handbook = handbook
         self._state = state
         notes, warnings = read_notes(handbook.root, ["Problems"])
-        handbook.follow(notes)
         self._notes: dict[str, Note] = {}
         self._leftovers: dict[str, list[Note]] = {}
+        self._keyless: dict[str, Note] = {}
+        by_id: dict[str, Note] = {}
         for note in notes:
-            key = problem_key_of(note)
+            key, item_id = problem_key_of(note), _note_id(note)
+            if item_id:
+                by_id.setdefault(item_id, note)
             if key is None:
-                continue
-            if placeholder_key(_title(note)) == key:
+                self._keyless.setdefault(item_id, note)
+            elif placeholder_key(_title(note)) == key:
                 self._leftovers.setdefault(key, []).append(note)
             else:
                 self._notes.setdefault(key, note)
+        handbook.follow(by_id)
         self._owner_of_id = {
             saved.id: key
             for key in state.problem_keys()
@@ -204,7 +208,7 @@ class ProblemNotes:
         """
         if self._state.has_problem(key):
             self._changes.repaired.append(item)
-        note = self._notes.get(key)
+        note = self._notes.get(key) or self._keyless.get(item.id)
         if note is not None:
             return self._adopt(key, note, item)
         for leftover in self._leftovers.get(key, []):
@@ -257,7 +261,7 @@ class ProblemNotes:
         """
         for candidate in (item, _titled_with_key(item, key)):
             try:
-                self._handbook.store(candidate)
+                self._handbook.create(candidate)
             except StorageError as error:
                 problem = error
                 continue

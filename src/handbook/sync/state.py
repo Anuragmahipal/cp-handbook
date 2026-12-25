@@ -137,6 +137,10 @@ class SyncState:
     def problem_keys(self) -> list[str]:
         return list(self._items_by_problem_key)
 
+    def problem_ids(self) -> dict[str, str]:
+        """The id of every remembered problem, by problem key."""
+        return {key: raw["id"] for key, raw in self._items_by_problem_key.items()}
+
     def known_items(self) -> list[KnowledgeItem]:
         """Rehydrate every remembered problem into a :class:`Problem`."""
         submissions = self.submissions_by_problem()

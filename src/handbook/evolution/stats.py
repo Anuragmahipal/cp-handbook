@@ -23,12 +23,14 @@ all. Reused by both ``AlgorithmCompiler`` (per-item stats, Part 2) and
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from handbook.evolution.log import EvolutionLog
 from handbook.graph import KnowledgeGraph
-from handbook.models import Problem
+from handbook.learning.enums import ReviewStatus
+from handbook.models import KnowledgeStatus, Mistake, Problem
 from handbook.models.base import KnowledgeItem
 
 _RATING_BUCKET_WIDTH = 200
@@ -74,6 +76,66 @@ def backlink_problems(
     return problems
 
 
+# -- review status ---------------------------------------------------------------
+
+_REVIEW_STATUS_BY_HAND: dict[KnowledgeStatus, ReviewStatus] = {
+    KnowledgeStatus.NEEDS_REVIEW: ReviewStatus.DUE,
+    KnowledgeStatus.LEARNING: ReviewStatus.LEARNING,
+    KnowledgeStatus.MASTERED: ReviewStatus.MASTERED,
+    KnowledgeStatus.ARCHIVED: ReviewStatus.SUSPENDED,
+}
+"""What the status in a note means for revising it. "Active" is missing on
+purpose: every note starts out that way, so it says nothing."""
+
+
+def review_status(item: KnowledgeItem, log: EvolutionLog | None) -> ReviewStatus:
+    """Where ``item`` stands: what its own note says, if somebody set a
+    status there, and otherwise the milestone its solve count last reached
+    (``handbook.evolution.engine.mastery_for_count``).
+
+    A person's word against a rule of thumb, so the person's counts.
+    """
+    by_hand = _REVIEW_STATUS_BY_HAND.get(item.status)
+    if by_hand is not None:
+        return by_hand
+    return log.latest_mastery_for(item.id) if log is not None else ReviewStatus.NEW
+
+
+def review_queue(
+    items: Iterable[KnowledgeItem], log: EvolutionLog | None
+) -> list[KnowledgeItem]:
+    """Everything that's due: first what somebody marked "Needs Review",
+    then what the solve count calls due, each in order of title."""
+    due = [item for item in items if review_status(item, log) is ReviewStatus.DUE]
+    return sorted(
+        due,
+        key=lambda item: (
+            item.status is not KnowledgeStatus.NEEDS_REVIEW,
+            item.title.lower(),
+            item.id,
+        ),
+    )
+
+
+# -- mistakes ----------------------------------------------------------------------
+
+
+def times_made(mistake: Mistake, graph: KnowledgeGraph) -> int:
+    """How often a mistake was made: the number of problems it's linked to,
+    from either side, or the number its own note gives if that's higher.
+    """
+    if graph.get(mistake.id) is None:
+        return 0
+    problems = {
+        node.id
+        for edge, node in graph.related(mistake.id)
+        if edge.provenance == "field:mistakes"
+        or (edge.source == mistake.id and edge.provenance == "field:related_problems")
+    }
+    counted_by_hand = mistake.occurrences if mistake.occurrences > 1 else 0
+    return max(len(problems), counted_by_hand)
+
+
 @dataclass(frozen=True, slots=True)
 class RatingBucket:
     label: str
@@ -105,10 +167,8 @@ def algorithm_evolution_stats(
     field_name: str,
     items_by_id: dict[str, KnowledgeItem],
 ) -> AlgorithmEvolutionStats:
-    problems = sorted(
-        backlink_problems(graph, item_id, field_name, items_by_id),
-        key=_problem_solve_time,
-    )
+    linked = backlink_problems(graph, item_id, field_name, items_by_id)
+    problems = sorted((p for p in linked if p.is_solved), key=_problem_solve_time)
     total = len(problems)
     first_solve = _problem_solve_time(problems[0]) if problems else None
     latest_solve = _problem_solve_time(problems[-1]) if problems else None

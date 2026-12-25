@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -48,6 +49,7 @@ from handbook.sync.notebook import CompiledNotebookPage, compile_notebook_pages
 from handbook.sync.notebook_site import NotebookSiteReport, build_notebook_site
 from handbook.sync.problems import ProblemNotes, SyncedProblem
 from handbook.sync.state import SyncState
+from handbook.sync.vault import load_vault, read_vault
 from handbook.utils.filesystem import atomic_write
 
 _GRAPH_EXPORT_RELATIVE_PATH = Path(".handbook") / "graph.json"
@@ -138,7 +140,7 @@ def run_sync(
         evolution=derived.evolution,
         updated=problems.updated,
         repaired=problems.repaired,
-        warnings=problems.warnings,
+        warnings=_each_once(problems.warnings, derived.warnings),
     )
 
 
@@ -227,7 +229,7 @@ def run_rebuild(
         graph_edge_count=len(derived.graph.edges()),
         deterministic=_is_deterministic(vault_root),
         repaired=problems.repaired,
-        warnings=problems.warnings,
+        warnings=_each_once(problems.warnings, derived.warnings),
     )
 
 
@@ -240,26 +242,42 @@ class _Derived:
     notebook_site: NotebookSiteReport
     evolution: EvolutionReport
     materialization: MaterializationReport | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
     """Materialize what the problems refer to, then publish all of it."""
     materialize_state = MaterializeState(vault_root)
     _mend_properties(handbook, state, materialize_state)
-    materialization = MaterializationEngine(handbook, materialize_state).materialize(
-        state.known_items()
-    )
+    vault = read_vault(vault_root, state, materialize_state)
+    handbook.follow(vault.notes)
+
+    engine = MaterializationEngine(handbook, materialize_state)
+    materialization = engine.materialize(vault.problems, known=vault.items)
     materialize_state.save()
-    published = _publish(
-        vault_root, state.known_items(), _in_order(materialize_state.known_items())
-    )
+    if materialization.created:
+        vault = read_vault(vault_root, state, materialize_state)
+
+    published = _publish(vault_root, vault.items)
     return _Derived(
         graph=published.graph,
         notebook_pages=published.notebook_pages,
         notebook_site=published.notebook_site,
         evolution=published.evolution,
         materialization=materialization,
+        warnings=vault.warnings,
     )
+
+
+def _each_once(*warnings: list[str]) -> list[str]:
+    """All of ``warnings``, but the same trouble with the same note only
+    once. Several stages read the notes, and each says in its own words
+    what it couldn't do about it."""
+    first: dict[tuple[str, str], str] = {}
+    for warning in chain(*warnings):
+        note, trouble = warning.partition(".md")[0], warning.rsplit(": ", 1)[-1]
+        first.setdefault((note, trouble), warning)
+    return list(first.values())
 
 
 def _mend_properties(
@@ -288,19 +306,16 @@ def _mend_properties(
             continue  # half-edited; whoever reads it next will say so
 
 
-def _in_order(items: list[KnowledgeItem]) -> list[KnowledgeItem]:
-    """The same items always in the same order, whichever run created them."""
-    return sorted(items, key=lambda item: (item.kind, item.slug, item.id))
-
-
-def _publish(
-    output_root: Path, problems: list[KnowledgeItem], others: list[KnowledgeItem]
-) -> _Derived:
+def _publish(output_root: Path, items: list[KnowledgeItem]) -> _Derived:
     """Write everything that follows from the items alone -- graph export,
     notebook, learning history -- under ``output_root``. It reads nothing
     but its arguments and the learning history already in ``output_root``,
     which is what makes it possible to check (:func:`_is_deterministic`).
     """
+    problems = [item for item in items if isinstance(item, Problem)]
+    others = [item for item in items if not isinstance(item, Problem)]
+    others.sort(key=lambda item: (item.kind, item.slug, item.id))
+
     graph = GraphBuilder(problems).build()
     _export_graph(output_root, graph)
     notebook_pages = compile_notebook_pages(output_root, problems, graph)
@@ -327,10 +342,8 @@ def _is_deterministic(vault_root: Path) -> bool:
     Only meaningful right after a rebuild: a vault that has been synced
     many times has a longer learning history than one replayed in one go.
     """
-    problems = SyncState(vault_root).known_items()
-    others = _in_order(MaterializeState(vault_root).known_items())
     with TemporaryDirectory() as scratch:
-        _publish(Path(scratch), problems, others)
+        _publish(Path(scratch), load_vault(vault_root).items)
         return all(
             (vault_root / path.relative_to(scratch)).read_bytes() == path.read_bytes()
             for path in Path(scratch).rglob("*")
@@ -347,21 +360,16 @@ def _export_graph(vault_root: Path, graph: KnowledgeGraph) -> None:
 
 
 def load_current_graph(vault_root: Path) -> KnowledgeGraph:
-    """Rebuild the *current* :class:`KnowledgeGraph` for ``vault_root``,
-    read-only -- no Codeforces call, no new materialization, no write.
+    """The *current* :class:`KnowledgeGraph` of ``vault_root``, with
+    everything its notes say -- read-only: no Codeforces call, no new
+    materialization, no write.
 
-    Combines the same two sources ``run_sync``/``run_rebuild`` already
-    combine into ``site_items`` above (every known ``Problem`` plus
-    every previously materialized Algorithm/Pattern/Mistake/Contest),
-    just without re-running :class:`~handbook.materialize.engine.
-    MaterializationEngine` -- a read-only caller (the ``canvas`` CLI
-    command; a future dev server) must never have the side effect of
-    materializing new items into the vault just from looking at it.
-    Rebuilding this is cheap enough (see
+    The same items ``run_sync``/``run_rebuild`` publish, just without
+    re-running :class:`~handbook.materialize.engine.MaterializationEngine`
+    -- a read-only caller (the ``canvas`` CLI command, for one) must never
+    have the side effect of materializing new items into the vault just
+    from looking at it. Rebuilding this is cheap enough (see
     ``docs/ARCHITECTURE_NOTES_MATERIALIZATION.md``'s performance notes)
     that there's no separate cache to keep in sync here.
     """
-    state = SyncState(vault_root)
-    materialize_state = MaterializeState(vault_root)
-    items = list(state.known_items()) + list(materialize_state.known_items())
-    return GraphBuilder(items).build()
+    return GraphBuilder(load_vault(vault_root).items).build()

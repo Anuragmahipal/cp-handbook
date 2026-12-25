@@ -43,6 +43,9 @@ class Relation(BaseModel):
     note: str = ""
     """Optional short context for why this relationship holds, e.g.
     'needed for the doubling technique'."""
+    label: str = ""
+    """What a note shows instead of ``target`` when that's an id, which
+    means nothing to a reader. May be a link, as Markdown."""
 
     @field_validator("target", mode="before")
     @classmethod
@@ -66,19 +69,23 @@ def coerce_relations(
     """``mode="before"`` helper: let relation-list fields accept plain strings.
 
     ``["Two Sum", "3Sum"]`` becomes a list of two ``Relation`` objects,
-    both using ``default_type``.
-    ``Relation`` instances and dicts pass through untouched. This means a
-    caller (human or AI agent) that doesn't know about ``Relation`` yet
-    can still just pass a list of names and get properly typed,
-    structured data back -- it's an ergonomic on-ramp, not a second
-    source of truth.
+    both using ``default_type``, which also goes for a dict that doesn't
+    name a type itself. ``Relation`` instances pass through untouched.
+    This means a caller (human or AI agent) that doesn't know about
+    ``Relation`` yet can still just pass a list of names and get properly
+    typed, structured data back -- it's an ergonomic on-ramp, not a
+    second source of truth.
     """
     if not isinstance(value, list):
         return value
-    return [
-        Relation(target=v, type=default_type) if isinstance(v, str) else v
-        for v in value
-    ]
+    result: list[object] = []
+    for entry in value:
+        if isinstance(entry, str):
+            entry = Relation(target=entry, type=default_type)
+        elif isinstance(entry, dict):
+            entry = {"type": default_type} | entry
+        result.append(entry)
+    return result
 
 
 def _dedupe_normalize(values: list[str], *, lowercase: bool) -> list[str]:
@@ -139,6 +146,9 @@ class KnowledgeItem(BaseModel):
 
     # -- free text ----------------------------------------------------------
     notes: str = ""
+    extra_notes: str = ""
+    """What somebody wrote in the item's note outside every section that
+    note was generated with: a heading of their own, a remark at the end."""
 
     # -- timestamps -----------------------------------------------------
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

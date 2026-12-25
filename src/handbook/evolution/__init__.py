@@ -27,6 +27,9 @@ from handbook.evolution.stats import (
     PersonalStatistics,
     algorithm_evolution_stats,
     personal_statistics,
+    review_queue,
+    review_status,
+    times_made,
 )
 
 __all__ = [
@@ -43,4 +46,7 @@ __all__ = [
     "PersonalStatistics",
     "algorithm_evolution_stats",
     "personal_statistics",
+    "review_queue",
+    "review_status",
+    "times_made",
 ]

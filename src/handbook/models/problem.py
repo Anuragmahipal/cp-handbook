@@ -47,6 +47,12 @@ class Problem(KnowledgeItem):
     patterns: list[Relation] = Field(default_factory=list)
     mistakes: list[Relation] = Field(default_factory=list)
 
+    # -- what its revision note says -------------------------------------
+    core_idea: str = ""
+    key_observation: str = ""
+    complexity: str = ""
+    implementation_trick: str = ""
+
     # -- submission history (source of truth) ----------------------------
     submissions: list[Submission] = Field(default_factory=list)
     """Every submission made for this problem, in chronological order.

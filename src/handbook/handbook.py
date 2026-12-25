@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
 from handbook.core.folders import resolve_folder
 from handbook.core.renderer import Renderer
 from handbook.core.storage import StorageEngine
-from handbook.exceptions import InvalidItemError
+from handbook.exceptions import DuplicateItemError, InvalidItemError
 from handbook.models import Algorithm, KnowledgeItem
 from handbook.notes import Note, read_note, refresh_note, typed_lines
+from handbook.notes.overlay import written_at
 from handbook.renderers.markdown_renderer import MarkdownRenderer
 from handbook.settings import settings
 
@@ -81,6 +82,23 @@ class Handbook:
         )
         content = self._renderer.render(plan.item)
         return self._storage.commit(plan, content)
+
+    def create(self, item: KnowledgeItem) -> Path:
+        """:meth:`store` for an item that has no note yet.
+
+        ``store()`` writes a note anew when it's given an item it knows,
+        and with it goes everything typed into that note. Whatever runs
+        without somebody watching uses this instead: it only ever adds a
+        file, and leaves changing one to :meth:`refresh`.
+
+        Raises:
+            DuplicateItemError: if the item has a note, or its place is
+                taken by another one.
+        """
+        path = self.note_path(item.id)
+        if path is not None:
+            raise DuplicateItemError(f"{item.title!r} already has a note at '{path}'.")
+        return self.store(item)
 
     def note_path(self, item_id: str) -> Path | None:
         """Where the note for ``item_id`` is, or ``None`` if there isn't one
@@ -163,16 +181,13 @@ class Handbook:
         ``.handbook/removed/``. Returns where it went."""
         return self._storage.set_aside(path)
 
-    def follow(self, notes: Iterable[Note]) -> None:
-        """Notice notes that were moved or renamed by hand since the last
-        run, going by the ``id`` property each one carries."""
-        found: dict[str, tuple[Path, datetime]] = {}
-        for note in notes:
-            item_id = note.properties.get("id")
-            if isinstance(item_id, str) and item_id not in found:
-                created = _as_datetime(note.properties.get("created"))
-                found[item_id] = (note.path, created or datetime.now())
-        self._storage.follow(found)
+    def follow(self, notes: Mapping[str, Note]) -> None:
+        """Take in where the notes in ``notes`` are, by item id: those that
+        were moved or renamed by hand since the last run, and those that
+        somebody wrote themselves."""
+        self._storage.follow(
+            {item_id: (note.path, written_at(note)) for item_id, note in notes.items()}
+        )
 
     def create_algorithm(self, title: str, **fields) -> Path:
         """Convenience wrapper over ``store()`` for the common case.

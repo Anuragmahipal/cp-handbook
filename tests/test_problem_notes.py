@@ -3,6 +3,7 @@ Codeforces, and how a note that already exists is found again."""
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -229,6 +230,25 @@ def test_losing_the_bookkeeping_costs_nothing(
 
     assert {p: p.read_text() for p in vault_root.rglob("*.md")} == before
     assert [p.id for p in SyncState(vault_root).known_items()] == ids
+
+
+def test_a_note_that_only_its_id_still_ties_to_the_problem_is_found_too(
+    vault_root: Path, sync, cf_submission_payload
+):
+    """The bookkeeping is gone *and* somebody tidied away the properties
+    that say which problem it is. Its derived id still says so."""
+    sync([cf_submission_payload(id=1)])
+    _type_into(_note(vault_root), APPROACH, "Sort first.")
+    text = _note(vault_root).read_text()
+    for name in ("platform", "contest", "index", "contest_id", "url"):
+        text = re.sub(rf"^{name}: .*\n", "", text, count=1, flags=re.MULTILINE)
+    _note(vault_root).write_text(text)
+    shutil.rmtree(vault_root / ".handbook")
+
+    report = sync([cf_submission_payload(id=1)])
+
+    assert _note(vault_root).read_text() == text
+    assert report.total_known_problems == 1
 
 
 def test_blanks_in_a_note_found_again_are_filled_in(

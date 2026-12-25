@@ -13,11 +13,9 @@ just as an invariant this module promises to maintain in memory --
 there is no code path in this module that can truncate or overwrite a
 previously-written line.
 
-Mirrors the same "no vault loader, so keep our own record" reasoning
-:class:`handbook.materialize.state.MaterializeState` already
-established for materialized items -- except here, unlike
-``MaterializeState``, there is nothing to protect from being
-overwritten, because nothing is ever rewritten in the first place.
+Unlike :class:`handbook.materialize.state.MaterializeState`, there is
+nothing here to protect from being overwritten, because nothing is ever
+rewritten in the first place.
 """
 
 from __future__ import annotations

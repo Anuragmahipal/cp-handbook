@@ -74,6 +74,13 @@ class Note:
     newline: str = "\n"
     byte_order_mark: str = ""
 
+    def typed_property(self, name: str) -> str:
+        """A property as it was typed. ``title: 1520`` is a number to YAML,
+        and ``title: yes`` isn't text either, but both are fine titles."""
+        chunk = dict(property_chunks(self.frontmatter)).get(name, "")
+        literal = literal_reading(chunk)
+        return literal if isinstance(literal, str) else str(self.properties[name])
+
     def encode(self, text: str) -> str:
         """``text`` with this file's own line endings, ready to write back."""
         return self.byte_order_mark + text.replace("\n", self.newline)

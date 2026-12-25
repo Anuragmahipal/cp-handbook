@@ -398,7 +398,7 @@ def test_refresh_keeps_a_file_name_somebody_chose(hb: Handbook, vault_root: Path
     path = hb.store(BEFORE)
     chosen = path.with_name("Repdigits.md")
     path.rename(chosen)
-    hb.follow([read_note(chosen, vault_root)])
+    hb.follow({BEFORE.id: read_note(chosen, vault_root)})
 
     refreshed = hb.refresh(
         BEFORE.model_copy(update={"title": "New Title"}), previous=BEFORE
@@ -415,7 +415,7 @@ def test_refresh_follows_a_note_that_was_moved_to_a_subfolder(
     moved = path.parent / "Div 3" / path.name
     moved.parent.mkdir()
     path.rename(moved)
-    hb.follow([read_note(moved, vault_root)])
+    hb.follow({BEFORE.id: read_note(moved, vault_root)})
 
     assert hb.refresh(AFTER, previous=BEFORE) == moved
     assert "✅ Solved" in moved.read_text()

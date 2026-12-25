@@ -76,17 +76,15 @@ def blockquote(text: str) -> str:
 def editable_block(value: str, marker: str, placeholder: str) -> str:
     """Wrap free-form, human/AI-authored prose in HTML comment markers.
 
-    Structured fields (tags, relations, timestamps) are always fully
-    regenerated from the model on every render -- that's fine, they're
-    deterministic. Prose fields (an algorithm's intuition, a mistake's
-    cause) are meant to accumulate hand-written insight over time, so
-    they're marked as a distinct island in the output:
+    Prose fields (an algorithm's intuition, a mistake's cause) are meant
+    to accumulate hand-written insight over time, so they're marked as a
+    distinct island in the output:
 
     ``<!-- ai:<marker>:start -->`` / ``<!-- ai:<marker>:end -->``
 
-    Storage doesn't do read-merge-write yet (that's future work, not
-    this chunk), but the markers make each editable region unambiguous
-    to find and are invisible in Obsidian's rendered preview.
+    The markers are invisible in Obsidian's rendered preview, and make
+    each editable region unambiguous to find: that's how
+    :mod:`handbook.notes.content` reads it back.
     """
     stripped = value.strip() if value else ""
     body = stripped if stripped else placeholder

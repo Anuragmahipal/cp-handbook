@@ -43,6 +43,8 @@ and its compiled notebook rendering are two different artifacts of the
 same knowledge, not one file with two meanings.
 """
 
+_LONGEST_NAME = 120
+
 
 @dataclass(frozen=True, slots=True)
 class CompiledNotebookPage:
@@ -54,6 +56,12 @@ class CompiledNotebookPage:
     kind: str
     html_path: Path
     warnings: list[str] = field(default_factory=list)
+
+
+def page_name(item: KnowledgeItem) -> str:
+    """The file name of ``item``'s page, without ``.html``. A title that is
+    nothing but symbols has no slug, and one of 300 characters doesn't fit."""
+    return item.slug[:_LONGEST_NAME] or item.id
 
 
 def compile_notebook_pages(
@@ -94,7 +102,7 @@ def compile_notebook_pages(
 
         rendered = renderer.render(result.page)
         directory = vault_root / _NOTEBOOK_ROOT / resolve_folder(item)
-        html_path = rendered.write(directory, filename=f"{item.slug}.html")
+        html_path = rendered.write(directory, filename=f"{page_name(item)}.html")
 
         pages.append(
             CompiledNotebookPage(

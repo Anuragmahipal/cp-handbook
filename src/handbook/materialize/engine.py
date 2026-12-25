@@ -38,23 +38,20 @@ every problem that used it -- is not a guess. It is a fact already
 sitting in the vault's own Problems, just not yet given a page of its
 own.
 
-Create-once, forever
----------------------
-A slug is materialized at most once per vault, ever. Once
-``MaterializeState`` has a record of it, this engine will never
-re-render or re-store its file again -- on purpose. There is no vault
-loader, so this engine cannot tell a freshly-materialized stub apart
-from one a person has since filled in with real intuition and pitfalls.
-Re-rendering from this engine's own (necessarily blank) copy of the
-item would silently overwrite that hand-written prose. Rather than
-build a fragile field-by-field merge, this module takes the same
-tradeoff ``docs/DEVELOPER_NOTES_SYNC.md`` already accepts for
-hand-edited Problem notes -- "invisible until a real vault loader
-exists" -- and applies it uniformly here. A materialized item's
-*backlinks* (which problems use it) stay fresh on every run regardless,
-because those are computed live from the graph at compile time (see
-``handbook.learning.compiler.helpers.related_pairs``), not stored on
-the item itself.
+Created once, then theirs
+-------------------------
+A slug is materialized at most once per vault. Once ``MaterializeState``
+has a record of it, this engine never writes its note again, not even
+after somebody deleted it. From then on the note belongs to the person
+writing in it, and what they write is read back from there (see
+:mod:`handbook.sync.vault`). A note they created themselves counts just
+as much: whatever ``known`` answers to by name gets no note of its own
+here.
+
+A materialized item's *backlinks* (which problems use it) stay fresh on
+every run regardless, because those are computed live from the graph at
+compile time (see ``handbook.learning.compiler.helpers.related_pairs``),
+not stored on the item itself.
 
 Stable ids
 ----------
@@ -68,10 +65,11 @@ must converge on one id, never collide.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Sequence
 from uuid import UUID, uuid5
 
 from handbook.exceptions import DuplicateItemError
@@ -105,6 +103,21 @@ def _provenance_note(reference_count: int) -> str:
         "what was mechanically true at creation time -- add the real "
         "intuition, implementation notes, and pitfalls by hand."
     )
+
+
+_PROVENANCE = re.compile(
+    r"Auto-materialized by the Materialization Engine on [\d-]+, from \d+ "
+    r"referencing problems?\. This shell only carries what was mechanically "
+    r"true at creation time -- add the real intuition, implementation notes, "
+    r"and pitfalls by hand\.\s*"
+)
+
+
+def without_provenance(notes: str) -> str:
+    """``notes`` without the sentence above. It's there to tell somebody
+    who opens the note that it's waiting for them, and says nothing about
+    the subject."""
+    return _PROVENANCE.sub("", notes).strip()
 
 
 def _pick_field(counts: Counter) -> tuple[str, bool]:
@@ -160,8 +173,23 @@ class MaterializationEngine:
     def __init__(self, handbook: Handbook, state: MaterializeState) -> None:
         self._handbook = handbook
         self._state = state
+        self._answered: set[str] = set()
 
-    def materialize(self, problems: Sequence[Problem]) -> MaterializationReport:
+    def materialize(
+        self, problems: Sequence[Problem], *, known: Iterable[KnowledgeItem] = ()
+    ) -> MaterializationReport:
+        """Make sure everything ``problems`` refer to has a note.
+
+        ``known`` is what the vault holds already, notes somebody wrote by
+        hand included. A reference that one of them answers to, by its
+        title or an alias, needs no note of its own.
+        """
+        self._answered = {
+            note_slug(name)
+            for item in known
+            if type(item) in _FIELD_KIND.values()
+            for name in (item.title, *item.aliases)
+        }
         created: list[MaterializedItem] = []
         already_known: list[MaterializedItem] = []
         skipped: list[str] = []
@@ -217,16 +245,6 @@ class MaterializationEngine:
             kind_cls = _FIELD_KIND[field_name]
             reference_count = sum(info["counts"].values())
 
-            if ambiguous:
-                referenced_as = ", ".join(
-                    name for name in _FIELD_PRIORITY if info["counts"].get(name)
-                )
-                warnings.append(
-                    f"{info['title']!r} was referenced as more than one kind "
-                    f"({referenced_as}) across different problems; "
-                    f"materialized as {kind_cls.KIND} (most-referenced kind wins)."
-                )
-
             existing = self._state.get(slug)
             if existing is not None:
                 already_known.append(
@@ -238,6 +256,18 @@ class MaterializationEngine:
                     )
                 )
                 continue
+            if slug in self._answered:
+                continue
+
+            if ambiguous:
+                referenced_as = ", ".join(
+                    name for name in _FIELD_PRIORITY if info["counts"].get(name)
+                )
+                warnings.append(
+                    f"{info['title']!r} was referenced as more than one kind "
+                    f"({referenced_as}) across different problems; "
+                    f"materialized as {kind_cls.KIND} (most-referenced kind wins)."
+                )
 
             item = kind_cls(
                 id=_materialized_id(kind_cls.KIND, slug),
@@ -329,9 +359,14 @@ class MaterializationEngine:
         records a warning instead of raising) if a *different*,
         presumably hand-authored, note already occupies that slug's
         path -- materialization must never clobber a person's own note.
+
+        Where the item itself has a note already, there's nothing to do:
+        only the record of having written it was lost.
         """
+        if self._handbook.note_path(item.id) is not None:
+            return True
         try:
-            self._handbook.store(item)
+            self._handbook.create(item)
         except DuplicateItemError:
             warnings.append(
                 f"skipped materializing {item.title!r}: a note already exists "

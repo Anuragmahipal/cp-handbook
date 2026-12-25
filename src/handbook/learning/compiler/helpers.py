@@ -49,13 +49,24 @@ from uuid import UUID, uuid5
 
 from handbook.graph import Edge, Node
 from handbook.learning.blocks import Block, Callout, TextBlock
-from handbook.learning.enums import AnchorType, CalloutKind, Emphasis, TextRole
+from handbook.learning.enums import (
+    AnchorType,
+    CalloutKind,
+    Emphasis,
+    ReviewStatus,
+    TextRole,
+)
 from handbook.learning.page import Page, PageMetadata, Section
 from handbook.learning.review import MemoryAnchor, ReviewCue
 from handbook.learning.richtext import RichText, Span
 from handbook.models.base import KnowledgeItem
 
 from handbook.learning.compiler.context import CompilationContext
+from handbook.learning.compiler.markdown import (
+    markdown_blocks,
+    markdown_line,
+    plain_text,
+)
 
 _ID_NAMESPACE = UUID("6f5f6d9a-9b1c-4b7e-8a2f-2f2a3f7e5c11")
 """Fixed namespace for this package's uuid5-derived ids. Any constant
@@ -153,6 +164,7 @@ def section_with_anchor(
     prompt_text: str,
     target_id: str | None = None,
     anchor_type: AnchorType = AnchorType.QUESTION,
+    status: ReviewStatus = ReviewStatus.NEW,
 ) -> Section:
     """A ``Section`` with a default ``MemoryAnchor``/``ReviewCue`` (see
     :func:`default_anchor_and_cue`) already wired in.
@@ -165,7 +177,12 @@ def section_with_anchor(
     section_id = stable_id(item, f"section:{qualifier}")
     resolved_target = target_id if target_id is not None else section_id
     anchor, cue = default_anchor_and_cue(
-        item, qualifier, resolved_target, prompt_text, anchor_type=anchor_type
+        item,
+        qualifier,
+        resolved_target,
+        prompt_text,
+        anchor_type=anchor_type,
+        status=status,
     )
     return Section(
         id=section_id,
@@ -185,6 +202,87 @@ def plain_text_block(
 ) -> TextBlock:
     """A single-paragraph ``TextBlock`` with a deterministic id."""
     return TextBlock(id=stable_id(item, qualifier), role=role, content=RichText.plain(text))
+
+
+def typed_blocks(
+    context: CompilationContext,
+    item: KnowledgeItem,
+    qualifier: str,
+    text: str,
+    *,
+    role: TextRole = TextRole.BODY,
+    code_language: str = "text",
+    callouts: bool = True,
+) -> tuple[Block, ...]:
+    """The blocks for text a person wrote, with its formatting and its
+    ``[[links]]`` (see :mod:`handbook.learning.compiler.markdown`). Text
+    without any gives the one block :func:`plain_text_block` would.
+    """
+
+    def resolve(name: str) -> str | None:
+        node = context.graph.get(name)
+        return node.id if node is not None else None
+
+    return markdown_blocks(
+        text,
+        new_id=lambda n: stable_id(item, f"{qualifier}:{n}" if n else qualifier),
+        resolve=resolve,
+        role=role,
+        code_language=code_language,
+        callouts=callouts,
+    )
+
+
+def typed_section(
+    context: CompilationContext,
+    item: KnowledgeItem,
+    qualifier: str,
+    heading: str,
+    text: str,
+) -> Section | None:
+    """A whole ``Section`` for one thing a person wrote, or ``None`` if they
+    didn't."""
+    blocks = typed_blocks(context, item, f"block:{qualifier}", text)
+    return plain_section(item, qualifier, heading, blocks) if blocks else None
+
+
+def notes_section(
+    context: CompilationContext, item: KnowledgeItem, *texts: str
+) -> Section | None:
+    """The "Notes" section every knowledge type can have, for whatever was
+    written outside the parts of a note that have a section of their own."""
+    text = "\n\n".join(text for text in texts if text.strip())
+    return typed_section(context, item, "notes", "Notes", text)
+
+
+def typed_callout(
+    context: CompilationContext,
+    item: KnowledgeItem,
+    qualifier: str,
+    *,
+    kind: CalloutKind,
+    title: str,
+    texts: Sequence[str],
+) -> Callout:
+    """:func:`bulleted_callout` for lines a person wrote, each of which may
+    have formatting in it."""
+    body = tuple(
+        block
+        for i, text in enumerate(texts)
+        for block in typed_blocks(
+            context, item, f"{qualifier}:{i}", text, callouts=False
+        )
+    )
+    return Callout(id=stable_id(item, qualifier), kind=kind, title=title, body=body)
+
+
+def first_sentence(text: str) -> str:
+    """How ``text`` opens, for a page's summary line."""
+    lines = plain_text(text).strip().split("\n")
+    if not lines[0]:
+        return ""
+    sentence = lines[0].removeprefix("• ").split(". ")[0].rstrip(".")
+    return sentence if sentence.endswith(("?", "!")) else f"{sentence}."
 
 
 def bulleted_callout(
@@ -320,8 +418,14 @@ def linked_list_block(
             spans.append(Span(text=", "))
         spans.append(Span(text=node.title, emphasis=(Emphasis.STRONG,), link_target=node.id))
         if edge.notes:
-            spans.append(Span(text=f" ({edge.notes})"))
+            spans.extend(_in_parentheses(markdown_line(edge.notes)))
     return TextBlock(id=stable_id(item, qualifier), content=RichText(spans=tuple(spans)))
+
+
+def _in_parentheses(text: RichText) -> list[Span]:
+    if len(text.spans) == 1 and not text.spans[0].emphasis:
+        return [Span(text=f" ({text.as_plain_text()})")]
+    return [Span(text=" ("), *text.spans, Span(text=")")]
 
 
 def related_section(
@@ -353,6 +457,25 @@ def prerequisites_section(context: CompilationContext, item: KnowledgeItem) -> S
     return related_section(item, "prerequisites", "Prerequisites", pairs)
 
 
+def see_also_section(context: CompilationContext, item: KnowledgeItem) -> Section | None:
+    """The notes ``item``'s own note links to, and those that link to it --
+    apart from the ones another section shows already, because they are
+    related in some more specific way."""
+    linked = merge_pairs(
+        related_pairs(context, item, field_name="related_items", direction="out"),
+        related_pairs(context, item, field_name="related_items", direction="in"),
+    )
+    if not linked:
+        return None
+    shown = {
+        node.id
+        for edge, node in context.graph.related(item.id)
+        if not _edge_matches(edge, field_name="related_items")
+    }
+    pairs = [(edge, node) for edge, node in linked if node.id not in shown]
+    return related_section(item, "see-also", "See Also", pairs)
+
+
 # -- default memory anchor / review cue ---------------------------------------
 
 
@@ -363,12 +486,13 @@ def default_anchor_and_cue(
     prompt_text: str,
     *,
     anchor_type: AnchorType = AnchorType.QUESTION,
+    status: ReviewStatus = ReviewStatus.NEW,
 ) -> tuple[MemoryAnchor, ReviewCue]:
-    """A template-driven default ``MemoryAnchor`` + brand-new
-    ``ReviewCue``, per the chunk brief: content is a short,
-    deterministic prompt (never AI-generated); state starts at
-    ``ReviewStatus.NEW``/``strength=0``/no review history, which are
-    already every field's own default, so nothing needs overriding here.
+    """A template-driven default ``MemoryAnchor`` + ``ReviewCue``, per the
+    chunk brief: content is a short, deterministic prompt (never
+    AI-generated); the cue is in whatever ``status`` the caller found the
+    item to be in (see ``handbook.evolution.stats.review_status``), with
+    ``strength=0`` and no review history, since nothing keeps either yet.
     Improving on these defaults (spaced-repetition scheduling, richer
     prompts) is explicitly future work -- see
     ``docs/ARCHITECTURE_NOTES_COMPILER.md``.
@@ -379,7 +503,9 @@ def default_anchor_and_cue(
         prompt=RichText.plain(prompt_text),
         anchor_type=anchor_type,
     )
-    cue = ReviewCue(id=stable_id(item, f"cue:{qualifier}"), anchor_id=anchor.id)
+    cue = ReviewCue(
+        id=stable_id(item, f"cue:{qualifier}"), anchor_id=anchor.id, status=status
+    )
     return anchor, cue
 
 
@@ -395,7 +521,11 @@ called until :func:`sections_with_optional_anchor` decides."""
 
 
 def sections_with_optional_anchor(
-    item: KnowledgeItem, specs: Sequence[SectionSpec], anchor: AnchorSpec | None
+    item: KnowledgeItem,
+    specs: Sequence[SectionSpec],
+    anchor: AnchorSpec | None,
+    *,
+    status: ReviewStatus = ReviewStatus.NEW,
 ) -> list[Section]:
     """Build one ``Section`` per entry in ``specs``, in order -- all
     plain, except the one entry whose qualifier matches ``anchor[0]``
@@ -431,6 +561,7 @@ def sections_with_optional_anchor(
                     blocks,
                     prompt_text=prompt_text,
                     target_id=target_id,
+                    status=status,
                 )
             )
         else:

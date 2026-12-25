@@ -3,7 +3,7 @@
 The graph is a *derived index* -- the vault (files on disk) remains the
 source of truth. ``GraphBuilder`` never touches the filesystem itself;
 it takes already-parsed :class:`~handbook.models.base.KnowledgeItem`
-objects from whoever has them (a future vault loader, a test fixture, an
+objects from whoever has them (``handbook.sync.vault``, a test fixture, an
 in-memory list) and turns them into nodes and edges. That separation is
 what lets this class -- and everything built on it -- be exercised in
 tests with zero I/O, and lets a future incremental vault-watcher reuse

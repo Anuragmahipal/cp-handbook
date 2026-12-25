@@ -59,20 +59,29 @@ from handbook.core.folders import resolve_folder
 from handbook.graph import KnowledgeGraph
 from handbook.evolution.events import EventKind
 from handbook.evolution.log import EvolutionLog
-from handbook.evolution.stats import personal_statistics
+from handbook.evolution.stats import (
+    personal_statistics,
+    review_queue,
+    review_status,
+    times_made,
+)
 from handbook.learning.compiler import KnowledgeCompiler, UnsupportedKnowledgeTypeError
-from handbook.learning.enums import ReviewStatus
 from handbook.learning.page import Page
-from handbook.models import Problem
+from handbook.models import KnowledgeStatus, Problem
 from handbook.models.base import KnowledgeItem
 from handbook.renderers.notebook import NotebookRenderer
 from handbook.renderers.notebook.result import RenderResult
+from handbook.sync.notebook import page_name
 from handbook.utils.filesystem import atomic_write
 
 _NOTEBOOK_ROOT = "Notebook"
 _DASHBOARD_FILENAME = "index.html"
 _TIMELINE_EVENT_LIMIT = 60
 _DASHBOARD_LIST_LIMIT = 8
+_PAGE_MARK = '<body class="site-body">'
+"""What every page this module writes contains."""
+_MASTERED_KINDS = ("algorithm", "pattern", "mistake")
+"""The kinds whose solve count means something for how well they sit."""
 
 
 # == public result shapes =====================================================
@@ -110,14 +119,11 @@ class _CompiledEntry:
     rendered: RenderResult
     warnings: list[str]
     folder: str
-
-    @property
-    def rel_path(self) -> str:
-        """This page's path relative to the ``Notebook/`` root, e.g.
-        ``"Algorithms/binary-search.html"`` -- what the dashboard links
-        to directly, and what every other page links to via a leading
-        ``"../"``."""
-        return f"{self.folder}/{self.item.slug}.html"
+    rel_path: str
+    """This page's path relative to the ``Notebook/`` root, e.g.
+    ``"Algorithms/binary-search.html"`` -- what the dashboard links
+    to directly, and what every other page links to via a leading
+    ``"../"``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +181,7 @@ def build_notebook_site(
             position=position,
             timeline_html=_render_timeline(timeline_events, href_prefix="../"),
         )
-        html_path = notebook_root / entry.folder / f"{entry.item.slug}.html"
+        html_path = notebook_root / entry.rel_path
         atomic_write(html_path, page_html)
         pages.append(
             NotebookSitePage(
@@ -195,6 +201,7 @@ def build_notebook_site(
     )
     dashboard_path = notebook_root / _DASHBOARD_FILENAME
     atomic_write(dashboard_path, dashboard_html)
+    _remove_stale_pages(notebook_root, {page.html_path for page in pages})
 
     return NotebookSiteReport(
         pages=pages,
@@ -215,22 +222,45 @@ def _compile_all(
     compiler = KnowledgeCompiler(graph, evolution=evolution, items_by_id=items_by_id)
     renderer = NotebookRenderer()
     entries: list[_CompiledEntry] = []
+    taken: set[str] = set()
     for item in items:
         try:
             result = compiler.compile(item)
         except UnsupportedKnowledgeTypeError:
             continue
         rendered = renderer.render(result.page)
+        folder = resolve_folder(item)
+        rel_path = _free_path(f"{folder}/{page_name(item)}", taken)
+        taken.add(rel_path)
         entries.append(
             _CompiledEntry(
                 item=item,
                 page=result.page,
                 rendered=rendered,
                 warnings=result.warnings,
-                folder=resolve_folder(item),
+                folder=folder,
+                rel_path=rel_path,
             )
         )
     return entries
+
+
+def _free_path(stem: str, taken: set[str]) -> str:
+    """``stem.html``, or ``stem-2.html`` where two items share a title."""
+    path, number = f"{stem}.html", 1
+    while path in taken:
+        number += 1
+        path = f"{stem}-{number}.html"
+    return path
+
+
+def _remove_stale_pages(notebook_root: Path, current: set[Path]) -> None:
+    """Take away the pages of items that are gone or have another title
+    now. Only what this module wrote itself: a page it doesn't recognise
+    stays."""
+    for path in notebook_root.glob("*/*.html"):
+        if path not in current and _PAGE_MARK in path.read_text("utf-8", "replace"):
+            path.unlink()
 
 
 # == navigation: breadcrumbs / prev / next / back to dashboard ===============
@@ -305,8 +335,8 @@ _BODY_CLOSE = "\n</body>"
 
 def _linkify(html_fragment: str, link_map: dict[str, str], *, href_prefix: str) -> str:
     """Rewrite every inert ``lir-link`` placeholder span into a real
-    ``<a href>`` when its target resolved to a compiled page this run;
-    left as plain (unlinked) text otherwise -- e.g. a relation naming
+    ``<a href>`` when its target resolved to a compiled page this run, or
+    is an address on the web; left as plain (unlinked) text otherwise -- e.g. a relation naming
     something that isn't itself in the vault. Graceful degradation, not
     an error: a compiler-level ``related_pairs()`` already treats a
     missing far side as "nothing to show" (see
@@ -318,9 +348,12 @@ def _linkify(html_fragment: str, link_map: dict[str, str], *, href_prefix: str) 
         target_id = match.group(1)
         inner_text = match.group(2)
         rel_path = link_map.get(target_id)
-        if rel_path is None:
+        if target_id.startswith(("https://", "http://")):
+            href = target_id  # already escaped
+        elif rel_path is not None:
+            href = escape(f"{href_prefix}{rel_path}", quote=True)
+        else:
             return match.group(0)
-        href = escape(f"{href_prefix}{rel_path}", quote=True)
         return f'<a class="lir-link" href="{href}">{inner_text}</a>'
 
     return _LINK_SPAN_RE.sub(_substitute, html_fragment)
@@ -454,7 +487,7 @@ def _render_page_chrome(
         f"<title>{title}</title>\n"
         f"<style>{entry.rendered.css}{_SITE_CSS}</style>\n"
         "</head>\n"
-        '<body class="site-body">\n'
+        f"{_PAGE_MARK}\n"
         '<div class="site-shell">\n'
         f'<aside class="site-sidebar" aria-label="Learning timeline">{timeline_html}</aside>\n'
         '<div class="site-main">\n'
@@ -487,25 +520,30 @@ def _backlinks(graph: KnowledgeGraph, item_id: str, *, field_name: str) -> int:
     )
 
 
-def _review_queue(entries: Sequence[_CompiledEntry]) -> list[tuple[str, str]]:
-    """``(item title, section heading)`` pairs for every review cue
-    currently due, across every compiled page."""
-    due: list[tuple[str, str]] = []
-    for entry in entries:
-        for section in entry.page.sections:
-            for cue in section.review_cues:
-                if cue.status == ReviewStatus.DUE:
-                    due.append((entry.item.title, section.heading.as_plain_text()))
-    return due
+def _render_review_queue(
+    entries: Sequence[_CompiledEntry], evolution: EvolutionLog | None
+) -> str:
+    """Everything due for review (``handbook.evolution.stats.review_queue``),
+    each linked to its page."""
+    pages = {entry.item.id: entry.rel_path for entry in entries}
+    due = review_queue([entry.item for entry in entries], evolution)
+    lines = [(item.title, pages[item.id]) for item in due[:_DASHBOARD_LIST_LIMIT]]
+    if len(due) > len(lines):
+        lines.append((f"… and {len(due) - len(lines)} more", ""))
+    return _linked_list(lines)
 
 
-def _mastery_breakdown(entries: Sequence[_CompiledEntry]) -> Counter[str]:
-    counts: Counter[str] = Counter()
-    for entry in entries:
-        for section in entry.page.sections:
-            for cue in section.review_cues:
-                counts[cue.status.value] += 1
-    return counts
+def _mastery_breakdown(
+    entries: Sequence[_CompiledEntry], evolution: EvolutionLog | None
+) -> Counter[str]:
+    """How many items stand where. A problem only counts once somebody gave
+    it a status: the solve count says nothing about a single problem."""
+    return Counter(
+        review_status(entry.item, evolution).value
+        for entry in entries
+        if entry.item.kind in _MASTERED_KINDS
+        or entry.item.status is not KnowledgeStatus.ACTIVE
+    )
 
 
 def _stat_card(label: str, value: object) -> str:
@@ -637,19 +675,12 @@ def _render_dashboard(
     )[:_DASHBOARD_LIST_LIMIT]
     upsolve_html = _linked_list([(e.item.title, e.rel_path) for e in unsolved])
     weak_areas = sorted(
-        mistakes,
-        key=lambda e: _backlinks(graph, e.item.id, field_name="mistakes"),
+        ((times_made(e.item, graph), e) for e in mistakes),
+        key=lambda counted: counted[0],
         reverse=True,
     )[:_DASHBOARD_LIST_LIMIT]
     weak_areas_html = _linked_list(
-        [
-            (
-                f"{e.item.title} ({_backlinks(graph, e.item.id, field_name='mistakes')}×)",
-                e.rel_path,
-            )
-            for e in weak_areas
-            if _backlinks(graph, e.item.id, field_name="mistakes") > 0
-        ]
+        [(f"{e.item.title} ({times}×)", e.rel_path) for times, e in weak_areas if times]
     )
 
     most_used = sorted(
@@ -668,17 +699,14 @@ def _render_dashboard(
         ]
     )
 
-    review_queue = _review_queue(entries)[:_DASHBOARD_LIST_LIMIT]
-    review_queue_html = _linked_list(
-        [(f"{title} — {heading}", "") for title, heading in review_queue]
-    )
+    review_queue_html = _render_review_queue(entries, evolution)
 
-    mastery = _mastery_breakdown(entries)
+    mastery = _mastery_breakdown(entries, evolution)
     mastery_line = (
         ", ".join(
             f"{count} {status}" for status, count in sorted(mastery.items(), key=lambda kv: -kv[1])
         )
-        or "No review cues recorded yet."
+        or "Nothing to go by yet."
     )
 
     graph_summary = f"{len(graph)} nodes / {len(graph.edges())} edges — " + ", ".join(
@@ -782,5 +810,7 @@ a.lir-link:hover { border-bottom-style: solid; }
 .site-list a { color: #2b2620; text-decoration: none; }
 .site-list a:hover { color: #c65d2e; }
 .site-empty { color: #8a8172; font-style: italic; }
+.site-page-content .lir-text { white-space: pre-line; }
+.site-page-content .lir-callout-body .lir-text + .lir-text { margin-top: 0.4rem; }
 .site-page-fallback { width: 100%; height: 80vh; border: 1px solid #e4ddc9; }
 """

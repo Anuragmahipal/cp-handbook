@@ -20,6 +20,24 @@ def hb(vault_root: Path) -> Handbook:
 
 
 @pytest.fixture
+def type_into(vault_root: Path):
+    """Edit a note the way its owner would: ``type_into("Problems/sum.md",
+    old, new)`` replaces ``old``, which has to be there, once. Without
+    ``new``, the text is added at the end."""
+
+    def _type_into(note: str, old: str, new: str | None = None) -> None:
+        path = vault_root / note
+        text = path.read_text(encoding="utf-8")
+        if new is None:
+            path.write_text(text + old, encoding="utf-8")
+            return
+        assert old in text, f"{old!r} isn't in {note}"
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    return _type_into
+
+
+@pytest.fixture
 def cf_submission_payload():
     """Factory for a raw Codeforces ``user.status`` submission dict.
 

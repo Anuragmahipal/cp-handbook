@@ -7,13 +7,16 @@ Section                 Source
 ======================  =======================================================
 Intuition               ``Algorithm.intuition``
 Complexity              ``Algorithm.time_complexity`` / ``space_complexity``
-Implementation          ``Algorithm.implementation`` (as a code block)
+Implementation          ``Algorithm.implementation`` (a listing, or notes with
+                        listings in them)
 Pitfalls                ``Algorithm.pitfalls``
+Notes                   ``KnowledgeItem.notes`` and ``extra_notes``
 Prerequisites           ``KnowledgeItem.prerequisites`` (graph)
 Related Problems        ``Algorithm.related_problems`` merged with every
                         ``Problem.algorithms`` backlink (graph)
 Related Patterns        every ``Pattern.related_algorithms`` backlink (graph)
 Mistakes                every ``Mistake.related_algorithms`` backlink (graph)
+See Also                ``KnowledgeItem.related_items``, both ways (graph)
 Learning Progress       ``handbook.evolution.stats.algorithm_evolution_stats``
                         -- total/first/latest solve, solve frequency,
                         learning velocity (Part 2). Omitted unless a
@@ -42,16 +45,22 @@ compared without expecting them to match section-for-section.
 
 from __future__ import annotations
 
-from handbook.evolution.stats import AlgorithmEvolutionStats, algorithm_evolution_stats
-from handbook.learning.blocks import CodeBlock, DiagramBlock, VisualBlock
+from handbook.evolution.stats import (
+    AlgorithmEvolutionStats,
+    algorithm_evolution_stats,
+    review_status,
+)
+from handbook.learning.blocks import Block, CodeBlock, DiagramBlock, VisualBlock
 from handbook.learning.compiler.base import Compiler
 from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.helpers import (
     base_metadata,
     bulleted_callout,
     build_page,
+    first_sentence,
     learning_history_section,
     merge_pairs,
+    notes_section,
     pick_anchor,
     plain_section,
     plain_text_block,
@@ -59,8 +68,12 @@ from handbook.learning.compiler.helpers import (
     related_pairs,
     related_section,
     sections_with_optional_anchor,
+    see_also_section,
     stable_id,
+    typed_blocks,
+    typed_callout,
 )
+from handbook.learning.compiler.markdown import looks_like_code
 from handbook.learning.compiler.result import CompilationResult
 from handbook.learning.enums import CalloutKind, DiagramKind, TextRole
 from handbook.learning.page import Section
@@ -84,12 +97,13 @@ class AlgorithmCompiler(Compiler[Algorithm]):
         warnings: list[str] = []
         specs = []
 
+        intuition = typed_blocks(
+            context, item, "block:intuition", item.intuition, role=TextRole.INTUITION
+        )
         intuition_block = None
-        if item.intuition.strip():
-            intuition_block = plain_text_block(
-                item, "block:intuition", item.intuition, role=TextRole.INTUITION
-            )
-            specs.append(("intuition", "Intuition", (intuition_block,)))
+        if intuition:
+            intuition_block = intuition[0]
+            specs.append(("intuition", "Intuition", intuition))
         else:
             warnings.append("intuition is empty; Intuition section omitted.")
 
@@ -104,25 +118,23 @@ class AlgorithmCompiler(Compiler[Algorithm]):
                 "Complexity section omitted."
             )
 
+        implementation = _implementation_blocks(context, item)
         code_block = None
-        if item.implementation.strip():
-            code_block = CodeBlock(
-                id=stable_id(item, "block:implementation"),
-                language=_DEFAULT_CODE_LANGUAGE,
-                source=item.implementation,
-            )
-            specs.append(("implementation", "Implementation", (code_block,)))
+        if implementation:
+            code_block = implementation[0]
+            specs.append(("implementation", "Implementation", implementation))
         else:
             warnings.append("implementation is empty; Implementation section omitted.")
 
         pitfalls_callout = None
         if item.pitfalls:
-            pitfalls_callout = bulleted_callout(
+            pitfalls_callout = typed_callout(
+                context,
                 item,
                 "block:pitfalls",
                 kind=CalloutKind.PITFALL,
                 title="Pitfalls",
-                lines=item.pitfalls,
+                texts=item.pitfalls,
             )
             specs.append(("pitfalls", "Pitfalls", (pitfalls_callout,)))
         else:
@@ -136,7 +148,12 @@ class AlgorithmCompiler(Compiler[Algorithm]):
         if anchor is None:
             warnings.append("no reviewable content found; no memory anchor generated.")
 
-        sections = sections_with_optional_anchor(item, specs, anchor)
+        status = review_status(item, context.evolution)
+        sections = sections_with_optional_anchor(item, specs, anchor, status=status)
+
+        notes = notes_section(context, item, item.notes, item.extra_notes)
+        if notes is not None:
+            sections.append(notes)
 
         prerequisites = prerequisites_section(context, item)
         if prerequisites is not None:
@@ -178,6 +195,10 @@ class AlgorithmCompiler(Compiler[Algorithm]):
         else:
             warnings.append("no related mistakes found in the graph.")
 
+        see_also = see_also_section(context, item)
+        if see_also is not None:
+            sections.append(see_also)
+
         history = learning_history_section(context, item)
         if history is not None:
             sections.append(history)
@@ -202,6 +223,27 @@ class AlgorithmCompiler(Compiler[Algorithm]):
         return CompilationResult(item=item, page=page, warnings=warnings)
 
 
+def _implementation_blocks(
+    context: CompilationContext, item: Algorithm
+) -> tuple[Block, ...]:
+    """Code pasted in as it is becomes one listing. Anything else is notes
+    on the implementation, listings in fences included."""
+    if looks_like_code(item.implementation):
+        block_id = stable_id(item, "block:implementation")
+        return (
+            CodeBlock(
+                id=block_id, language=_DEFAULT_CODE_LANGUAGE, source=item.implementation
+            ),
+        )
+    return typed_blocks(
+        context,
+        item,
+        "block:implementation",
+        item.implementation,
+        code_language=_DEFAULT_CODE_LANGUAGE,
+    )
+
+
 def _complexity_text(item: Algorithm) -> str:
     parts = []
     if item.time_complexity:
@@ -213,8 +255,7 @@ def _complexity_text(item: Algorithm) -> str:
 
 def _summary(item: Algorithm) -> str:
     if item.intuition.strip():
-        first_sentence = item.intuition.strip().split(". ")[0].rstrip(".")
-        return f"{first_sentence}."
+        return first_sentence(item.intuition)
     if item.category is not None:
         return f"A {item.category.value} technique."
     return ""
