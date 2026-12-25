@@ -95,4 +95,4 @@ def _update(
     except NoteError:
         return
     if text != current.text:
-        atomic_write(markdown_path, current.encode(text))
+        atomic_write(markdown_path, current.encode(text), flush=True)

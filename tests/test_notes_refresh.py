@@ -250,6 +250,13 @@ def test_a_note_whose_properties_were_deleted_keeps_working():
     assert "✅ Solved" in result
 
 
+def test_and_so_does_one_that_begins_with_a_longer_rule():
+    result = _refresh("-" + RENDER(BEFORE))
+
+    assert result.startswith('----\ntitle: "Ordinary Numbers"\n')
+    assert "✅ Solved" in result
+
+
 def test_a_half_edited_note_is_refused_rather_than_guessed_at():
     text = RENDER(BEFORE).replace("---\n\n# 🧩", "\n# 🧩", 1)
 

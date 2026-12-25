@@ -140,6 +140,13 @@ def test_windows_line_endings_are_read_and_restored(tmp_path: Path):
     assert note.encode(note.text) == "---\r\ntitle: Sum\r\n---\r\none\r\ntwo\r\n"
 
 
+def test_one_pasted_line_does_not_change_all_the_others(tmp_path: Path):
+    note = _read(tmp_path, b"---\ntitle: Sum\n---\none\npasted\r\n")
+
+    assert note.body == "one\npasted\n"
+    assert "\r" not in note.encode(note.text)
+
+
 def test_a_byte_order_mark_does_not_hide_the_properties(tmp_path: Path):
     note = _read(tmp_path, b"\xef\xbb\xbf---\ntitle: Sum\n---\nbody\n")
 

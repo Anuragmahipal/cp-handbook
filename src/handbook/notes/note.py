@@ -102,7 +102,7 @@ def read_note(path: Path, vault_root: Path) -> Note:
         raise NoteError(f"can't be read ({error.strerror or error})") from error
 
     byte_order_mark = "\ufeff" if raw.startswith("\ufeff") else ""
-    newline = "\r\n" if "\r\n" in raw else "\n"
+    windows, all_lines = raw.count("\r\n"), raw.count("\n")
     text = raw.removeprefix("\ufeff").replace("\r\n", "\n")
     frontmatter, body, problems = split_frontmatter(text)
     properties, unreadable = read_properties(frontmatter)
@@ -118,7 +118,7 @@ def read_note(path: Path, vault_root: Path) -> Note:
         properties=properties,
         problems=problems + unreadable,
         may_be_misquoted=bool(unreadable or misread) or "\\" in frontmatter,
-        newline=newline,
+        newline="\r\n" if windows > all_lines / 2 else "\n",
         byte_order_mark=byte_order_mark,
     )
 

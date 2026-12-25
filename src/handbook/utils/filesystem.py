@@ -17,8 +17,11 @@ def ensure_directory(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
-def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
-    """Write ``content`` to ``path`` atomically.
+def atomic_write(
+    path: Path, content: str, encoding: str = "utf-8", *, flush: bool = False
+) -> None:
+    """Write ``content`` to ``path`` atomically, and exactly as it is: line
+    endings aren't translated to those of the system.
 
     The content is written to a temporary file in the same directory as
     ``path``, then moved into place with :func:`os.replace`. That rename
@@ -26,6 +29,10 @@ def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
     partially-written file, and a crash mid-write cannot corrupt whatever
     was already at ``path``. A file that already exists keeps its
     permissions.
+
+    ``flush`` waits until the new content has reached the disk before the old
+    one goes, so that not even a power cut can take both. That's slow, and
+    only worth it for a file that holds something nobody could write again.
     """
     ensure_directory(path.parent)
 
@@ -33,8 +40,11 @@ def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        with os.fdopen(fd, "w", encoding=encoding) as tmp_file:
-            tmp_file.write(content)
+        with os.fdopen(fd, "wb") as tmp_file:
+            tmp_file.write(content.encode(encoding))
+            if flush:
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
         if path.exists():
             shutil.copymode(path, tmp_name)
         os.replace(tmp_name, path)

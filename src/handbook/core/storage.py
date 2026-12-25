@@ -226,7 +226,7 @@ class StorageEngine:
         if new_path != path:
             self._refuse_if_taken(item, relative_path)
         ensure_directory(new_path.parent)
-        atomic_write(new_path, content)
+        atomic_write(new_path, content, flush=True)
         if new_path != path:
             path.unlink(missing_ok=True)
         self._index.upsert(item.id, relative_path, item.created_at)
@@ -235,7 +235,7 @@ class StorageEngine:
     def overwrite(self, path: Path, content: str) -> None:
         """Replace the note at ``path``, which stays whose it is. As with
         :meth:`rewrite`, ``content`` must hold everything typed into it."""
-        atomic_write(path, content)
+        atomic_write(path, content, flush=True)
 
     def set_aside(self, path: Path) -> Path:
         """Take a note out of the vault without deleting it: the file moves
