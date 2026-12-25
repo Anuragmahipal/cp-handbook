@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from handbook.config import Config
 from handbook.core.folders import resolve_folder
 from handbook.core.renderer import Renderer
 from handbook.core.storage import StorageEngine
@@ -14,7 +15,6 @@ from handbook.models import Algorithm, KnowledgeItem
 from handbook.notes import Note, read_note, refresh_note, typed_lines
 from handbook.notes.overlay import written_at
 from handbook.renderers.markdown_renderer import MarkdownRenderer
-from handbook.settings import settings
 
 
 class Handbook:
@@ -28,10 +28,11 @@ class Handbook:
         hb.store(Problem(title="...", platform="Codeforces", ...))
 
     Args:
-        root: Vault root directory. Defaults to
-            :attr:`handbook.settings.settings.vault_path`. Passing this
-            explicitly (e.g. a ``tmp_path`` in tests) keeps Handbook
-            fully isolated from any real vault or config file.
+        root: Vault root directory. Defaults to the vault in the settings
+            (:mod:`handbook.config`), or ``./vault`` if there is none, so
+            ``Handbook()`` works with zero setup. Passing this explicitly
+            (e.g. a ``tmp_path`` in tests) keeps Handbook fully isolated
+            from any real vault or config file.
         renderer: Output-format renderer. Defaults to
             :class:`~handbook.renderers.markdown_renderer.MarkdownRenderer`.
             Swapping in an HTML/JSON/PDF renderer later requires no
@@ -41,7 +42,9 @@ class Handbook:
     def __init__(
         self, root: Path | str | None = None, renderer: Renderer | None = None
     ):
-        self.root = Path(root) if root is not None else settings.vault_path
+        if root is None:
+            root = Config.load().vault_path or Path.cwd() / "vault"
+        self.root = Path(root)
         self._renderer = renderer if renderer is not None else MarkdownRenderer()
         self._storage = StorageEngine(self.root)
 

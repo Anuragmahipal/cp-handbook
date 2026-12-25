@@ -4,9 +4,8 @@ from jinja2 import Environment, FileSystemLoader
 
 from handbook.renderers import filters
 
-ROOT = Path(__file__).resolve().parents[2]
-
-TEMPLATE_DIR = ROOT / "templates"
+TEMPLATE_DIR = Path(__file__).parent / "templates"
+"""Part of the package, so that they're there once it's installed."""
 
 env = Environment(
     loader=FileSystemLoader(TEMPLATE_DIR),

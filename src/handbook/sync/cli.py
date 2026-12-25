@@ -18,6 +18,7 @@ from rich.table import Table
 
 from handbook.canvas import run_server
 from handbook.core.folders import knowledge_folders
+from handbook.exceptions import ConfigurationError
 from handbook.models import Problem
 from handbook.renderers.canvas_renderer import CanvasRenderer
 from handbook.search import search
@@ -134,12 +135,24 @@ def main(
 
     ``config_path`` and ``client`` are test seams -- production callers
     (the installed ``cp-handbook`` console script) never pass them, so
-    they default to the real project config file and a real
-    :class:`CodeforcesClient` respectively.
+    they default to the real settings file (see :mod:`handbook.config`)
+    and a real :class:`CodeforcesClient` respectively.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    try:
+        return _run_command(args, config_path=config_path, client=client)
+    except ConfigurationError as error:
+        console.print(f"[red]{escape(str(error))}[/red]")
+        return 1
 
+
+def _run_command(
+    args: argparse.Namespace,
+    *,
+    config_path: Path | None,
+    client: CodeforcesClient | None,
+) -> int:
     if args.command == "init":
         return cmd_init(args, config_path=config_path)
     if args.command == "sync":
@@ -150,9 +163,7 @@ def main(
         return cmd_status(args, config_path=config_path)
     if args.command == "canvas":
         return cmd_canvas(args, config_path=config_path)
-
-    parser.print_help()  # pragma: no cover - argparse `required=True` prevents this
-    return 1
+    raise AssertionError(args.command)  # pragma: no cover - argparse knows them all
 
 
 def cmd_init(args: argparse.Namespace, *, config_path: Path | None = None) -> int:
@@ -391,6 +402,7 @@ def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> 
     config = SyncConfig.load(config_path)
 
     table = Table(title="cp-handbook status", show_header=False)
+    table.add_row("Settings", str(config.config_path))
     table.add_row("Handle", config.handle or "[red]not set[/red]")
     table.add_row(
         "Vault", str(config.vault_path) if config.vault_path else "[red]not set[/red]"

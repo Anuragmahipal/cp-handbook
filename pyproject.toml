@@ -30,11 +30,10 @@ cp-handbook = "handbook.sync.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/handbook", "src/mcp_server"]
 
+# config/settings.toml is left out on purpose: it's one person's settings.
 [tool.hatch.build.targets.sdist]
 include = [
     "src",
-    "templates",
-    "config",
     "README.md",
 ]
 
