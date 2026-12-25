@@ -17,6 +17,8 @@ from handbook.graph.resolver import Resolver
 from handbook.models.enums import RelationType
 
 _FUZZY_THRESHOLD = 0.6
+_BEST_FUZZY_SCORE = 15.0
+"""Below everything that really contains the query."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +51,9 @@ class SearchEngine:
         ``kind``/``status``/``tags`` filter the candidate set before
         scoring (an exact match, not part of the ranking); the ranking
         itself favors exact title/alias matches, then prefix matches,
-        then substring matches, then fuzzy (edit-distance) matches, in
-        that order. Shadow nodes are excluded unless
+        then substring matches, then nodes that have every word of the
+        query somewhere, then fuzzy (edit-distance) matches, in that
+        order. Shadow nodes are excluded unless
         ``include_shadow=True``, since a dangling reference is rarely a
         useful search result.
         """
@@ -110,10 +113,40 @@ class SearchEngine:
             if needle in str(value).lower():
                 return 20.0, f"metadata.{key}"
 
+        words = needle.split()
+        if len(words) > 1:
+            score, field = SearchEngine._score_words(node, words)
+            if score > 0:
+                return score, field
+
         ratio = SequenceMatcher(None, needle, title_lower).ratio()
         if ratio >= _FUZZY_THRESHOLD:
-            return ratio * 50.0, "title (fuzzy)"
+            return ratio * _BEST_FUZZY_SCORE, "title (fuzzy)"
         return 0.0, ""
+
+    @staticmethod
+    def _score_words(node: Node, words: list[str]) -> tuple[float, str]:
+        """For a query that doesn't occur as it is: "search binary", or two
+        words from different parts of a note. All of them have to be there."""
+        names = {
+            "title": node.title,
+            "aliases": " ".join(node.aliases),
+            "tags": " ".join(node.tags),
+        }
+        texts = names | {f"metadata.{k}": str(v) for k, v in node.metadata.items()}
+        found = {
+            field: {word for word in words if word in text.lower()}
+            for field, text in texts.items()
+        }
+        for field in names:
+            if len(found[field]) == len(set(words)):
+                return 45.0, field
+        if set().union(*found.values()) != set(words):
+            return 0.0, ""
+        # Name the field with most of them, and rather a text than a name:
+        # that a title matches in part is plain to see.
+        best = max(found, key=lambda field: (len(found[field]), field not in names))
+        return 18.0, best
 
     def prefix(self, prefix: str, *, limit: int = 20) -> list[Node]:
         """Dedicated prefix search over title/aliases, for autocomplete-style UX."""

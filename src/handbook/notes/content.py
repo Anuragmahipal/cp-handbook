@@ -504,6 +504,17 @@ PROSE_FIELDS = (
 """Every field, on any kind of item, that holds text a person wrote."""
 
 
+def section_title(kind: type[KnowledgeItem], name: str) -> str:
+    """What a note calls the part of it that holds the field ``name``."""
+    sections = _SECTIONS[kind]
+    if kind is Problem:
+        sections += _REVISION_NOTE_SECTIONS
+    for section in sections:
+        if name in (section.text, section.bullets, *section.lists.values()):
+            return section.title
+    return "Notes"
+
+
 def prose_in(item: KnowledgeItem) -> dict[str, str]:
     """Everything written about ``item``, by field, without the blank ones."""
     written: dict[str, str] = {}

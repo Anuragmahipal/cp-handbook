@@ -1,4 +1,4 @@
-"""``cp-handbook`` command-line interface: init / sync / status.
+"""``cp-handbook`` command-line interface: init / sync / search / status / canvas.
 
 Kept deliberately thin: every subcommand handler resolves a
 :class:`~handbook.sync.config.SyncConfig`, then delegates to
@@ -17,8 +17,10 @@ from rich.markup import escape
 from rich.table import Table
 
 from handbook.canvas import run_server
+from handbook.core.folders import knowledge_folders
 from handbook.models import Problem
 from handbook.renderers.canvas_renderer import CanvasRenderer
+from handbook.search import search
 from handbook.sync.codeforces import (
     CodeforcesAPIError,
     CodeforcesClient,
@@ -33,6 +35,7 @@ from handbook.sync.pipeline import (
     run_sync,
 )
 from handbook.sync.state import SyncState
+from handbook.sync.vault import load_vault
 from handbook.utils.filesystem import ensure_directory
 
 console = Console()
@@ -71,6 +74,23 @@ def build_parser() -> argparse.ArgumentParser:
             "graph, the notebook and the learning history. Works offline, keeps "
             "every note, and checks that a second run gives the same result."
         ),
+    )
+
+    search_parser = subparsers.add_parser(
+        "search",
+        help="Search titles, aliases, tags and everything written in the notes.",
+    )
+    search_parser.add_argument("query", nargs="+", help="Words to look for.")
+    search_parser.add_argument(
+        "--kind",
+        choices=sorted(klass.KIND for klass in knowledge_folders().values()),
+        help="Only show this kind of note.",
+    )
+    search_parser.add_argument(
+        "--limit",
+        type=int,
+        default=10,
+        help="Show at most this many results (default: 10).",
     )
 
     subparsers.add_parser("status", help="Show configuration and sync state.")
@@ -124,6 +144,8 @@ def main(
         return cmd_init(args, config_path=config_path)
     if args.command == "sync":
         return cmd_sync(args, config_path=config_path, client=client)
+    if args.command == "search":
+        return cmd_search(args, config_path=config_path)
     if args.command == "status":
         return cmd_status(args, config_path=config_path)
     if args.command == "canvas":
@@ -329,6 +351,40 @@ def _titles(problems: list[Problem], *, limit: int = 5) -> str:
     shown = ", ".join(escape(problem.title) for problem in problems[:limit])
     rest = len(problems) - limit
     return f"{shown} and {rest} more" if rest > 0 else shown
+
+
+def cmd_search(args: argparse.Namespace, *, config_path: Path | None = None) -> int:
+    """Look something up in the vault as it is right now, without syncing."""
+    config = SyncConfig.load(config_path)
+    if not config.is_initialized:
+        console.print(
+            "[red]Not configured yet.[/red] Run [bold]cp-handbook init[/bold] first."
+        )
+        return 1
+
+    assert config.vault_path is not None
+    query = " ".join(args.query)
+    # One more than is shown, to be able to say that there are more.
+    hits = search(
+        load_vault(config.vault_path), query, kind=args.kind, limit=args.limit + 1
+    )
+    for hit in hits[: args.limit]:
+        console.print(
+            f"[bold]{escape(hit.item.title)}[/bold]  "
+            f"[dim]{hit.item.kind} \u00b7 {escape(hit.note or 'note deleted')}[/dim]",
+            soft_wrap=True,
+        )
+        if hit.snippet:
+            by_title = hit.where in ("title", "similar title")
+            label = "" if by_title else f"[dim]{escape(hit.where)}:[/dim] "
+            console.print(
+                f"  {label}{escape(hit.snippet)}", highlight=False, soft_wrap=True
+            )
+    if not hits:
+        console.print(f"Nothing found for {escape(query)!r}.")
+    elif len(hits) > args.limit:
+        console.print("\nThere are more. Use --limit or --kind, or add a word.")
+    return 0
 
 
 def cmd_status(args: argparse.Namespace, *, config_path: Path | None = None) -> int:
