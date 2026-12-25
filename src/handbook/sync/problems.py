@@ -117,12 +117,15 @@ class ProblemNotes:
                 self._leftovers.setdefault(key, []).append(note)
             else:
                 self._notes.setdefault(key, note)
+        self._owner_of_id: dict[str, str] = {}
+        for key in state.problem_keys():
+            saved = self._intact(key)
+            if saved is None:
+                continue
+            self._owner_of_id[saved.id] = key
+            if key in self._notes:  # whether or not it still carries the id
+                by_id.setdefault(saved.id, self._notes[key])
         handbook.follow(by_id)
-        self._owner_of_id = {
-            saved.id: key
-            for key in state.problem_keys()
-            if (saved := self._intact(key)) is not None
-        }
         self._changes = ProblemChanges(warnings=warnings)
 
     def sync(self, submissions: Sequence[CFSubmission]) -> ProblemChanges:

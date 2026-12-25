@@ -356,6 +356,28 @@ def test_a_renamed_or_moved_note_is_still_the_problems_note(
     assert list((vault_root / "Problems").rglob("*.md")) == [moved]
 
 
+@pytest.mark.parametrize("run", ["sync", "rebuild"])
+def test_a_renamed_note_without_its_id_is_still_the_problems_note(
+    vault_root: Path, sync, cf_submission_payload, run: str
+):
+    """A rebuild used to write a second one."""
+    sync([cf_submission_payload(id=1, rating=None)])
+    note = _note(vault_root)
+    _type_into(note, APPROACH, "Sort first.")
+    note.write_text(re.sub(r"^id: .*\n", "", note.read_text(), flags=re.MULTILINE))
+    renamed = note.rename(note.with_name("Sorting practice.md"))
+    before = renamed.read_text()
+
+    if run == "rebuild":
+        assert run_rebuild("someone", vault_root=vault_root).restored == []
+        assert renamed.read_text() == before
+    sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert list((vault_root / "Problems").iterdir()) == [renamed]
+    assert "rating: 1700" in renamed.read_text()
+    assert "Sort first." in renamed.read_text()
+
+
 def test_two_notes_that_trade_names_keep_their_own_facts(
     vault_root: Path, sync, cf_submission_payload
 ):
