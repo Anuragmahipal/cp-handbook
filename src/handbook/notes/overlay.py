@@ -35,7 +35,9 @@ _NOT_FOR_TYPING = frozenset({"id", "created_at", "updated_at", "submissions"})
 
 _LONGEST_NAME = 80
 """A bullet point longer than this, once the remark behind it is cut off,
-is a sentence rather than the name of something to link to."""
+is a sentence rather than the name of something to link to. Unless there is
+a note by that name. Its slug counts too, because it's about as long as the
+words are to say in a script where a letter is a syllable."""
 
 _BOLD = re.compile(r"\*\*(?P<name>[^*]+)\*\*")
 _MARKDOWN_LINK = re.compile(r"\[(?P<name>[^\[\]]+)\]\((?P<address>[^()\s]*)\)")
@@ -227,7 +229,8 @@ def _relation(
         name, *remark = _REMARK.split(text, maxsplit=1)
         rest = remark[0] if remark else ""
     name = name.strip(" *_`~").rstrip(".,;")
-    if len(name) > _LONGEST_NAME or not note_slug(name):
+    slug = note_slug(name)
+    if not slug or (slug not in names and max(len(name), len(slug)) > _LONGEST_NAME):
         return None
     return {"target": name, "note": _remark(rest, *more)}
 

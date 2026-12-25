@@ -62,6 +62,27 @@ def test_unicode_title_is_stored_without_error(hb: Handbook, vault_root: Path):
     assert "Быстрое возведение в степень" in path.read_text(encoding="utf-8")
 
 
+def test_a_title_can_be_longer_than_a_file_name(hb: Handbook):
+    long, longer = (Algorithm(title=word * 200, id="a") for word in ("Sum ", "Max "))
+
+    path = hb.store(long)
+    renamed = hb.refresh(longer, previous=long)
+
+    assert path.name == "-".join(["sum"] * 50) + ".md"
+    assert renamed.name == "-".join(["max"] * 50) + ".md"
+    assert not path.exists()
+    with pytest.raises(DuplicateItemError):
+        hb.store(Algorithm(title="Max " * 201))
+
+
+def test_a_new_title_of_symbols_only_does_not_rename_the_note(hb: Handbook):
+    before = Algorithm(title="Hashing", id="a")
+    path = hb.store(before)
+
+    assert hb.refresh(Algorithm(title="#!?", id="a"), previous=before) == path
+    assert 'title: "#!?"' in path.read_text(encoding="utf-8")
+
+
 def test_storing_same_id_twice_updates_in_place(hb: Handbook, vault_root: Path):
     item = Algorithm(title="KMP")
 

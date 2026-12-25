@@ -307,6 +307,43 @@ def test_a_whole_sentence_in_a_list_does_not_become_a_note(
     assert sentence in page(ORDINARY)
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "忘记考虑边界情况导致数组越界应该先检查输入的大小再决定循环的范围以后要注意",
+        "यह नहीं देखा कि उत्तर एक सामान्य पूर्णांक में नहीं आता इसलिए ओवरफ्लो हुआ",
+    ],
+)
+def test_nor_does_one_in_another_script(
+    sync, type_into, vault_root: Path, page, sentence: str
+):
+    """Fewer letters say as much there. The file such a "name" would get was
+    longer than a file system allows, and every sync failed because of it."""
+    sync()
+    type_into(NUMBERS, NO_MISTAKES, f"- {sentence}")
+
+    sync()
+
+    assert not (vault_root / "Mistakes").exists()
+    assert sentence in page(ORDINARY)
+
+
+def test_a_link_to_a_note_with_a_long_name_is_still_a_link(
+    sync, type_into, vault_root: Path
+):
+    name = "数" * 60
+    sync()
+    (vault_root / "Mistakes").mkdir()
+    (vault_root / "Mistakes" / f"{name}.md").write_text("mine\n", "utf-8")
+    type_into(NUMBERS, NO_MISTAKES, f"- [[{name}]]")
+
+    sync()
+
+    (mistake,) = _item(vault_root, "Ordinary Numbers").mistakes
+    assert mistake.target == name
+    assert [p.name for p in (vault_root / "Mistakes").iterdir()] == [f"{name}.md"]
+
+
 def test_links_somebody_removed_stay_removed(sync, type_into, vault_root: Path):
     sync()
     type_into(NUMBERS, "> - **Math**\n", "")

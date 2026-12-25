@@ -28,7 +28,7 @@ from handbook.notes import read_note, refresh_note
 from handbook.sync.revision_note import RevisionNote
 from handbook.template_engine import render as render_jinja_template
 from handbook.utils.filesystem import atomic_write
-from handbook.utils.slug import note_slug
+from handbook.utils.slug import file_name
 
 REVISION_NOTES_FOLDER = "Revision Notes"
 _TEMPLATE_NAME = "sync/revision_note.md.j2"
@@ -54,8 +54,8 @@ def write_revision_note(vault_root: Path, note: RevisionNote) -> WrittenNote:
     """
     payload = note.model_dump(mode="json")
 
-    slug = note_slug(note.problem_title) or note.problem_id
-    markdown_path = vault_root / REVISION_NOTES_FOLDER / f"{slug}.md"
+    name = file_name(note.problem_title) or note.problem_id
+    markdown_path = vault_root / REVISION_NOTES_FOLDER / f"{name}.md"
     json_path = _json_path(vault_root, note.problem_id)
 
     markdown = render_jinja_template(_TEMPLATE_NAME, **payload)

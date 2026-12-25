@@ -64,7 +64,7 @@ from handbook.core.index import StorageIndex
 from handbook.exceptions import DuplicateItemError, StorageError
 from handbook.models import KnowledgeItem
 from handbook.utils.filesystem import atomic_write, ensure_directory
-from handbook.utils.slug import note_slug
+from handbook.utils.slug import file_name
 
 _REMOVED_FOLDER = Path(".handbook") / "removed"
 
@@ -111,14 +111,14 @@ class StorageEngine:
                 index doesn't know -- already owns this title's slot and
                 ``overwrite`` is ``False``.
         """
-        slug = note_slug(item.title)
-        if not slug:
+        name = file_name(item.title)
+        if not name:
             raise StorageError(
                 f"Could not derive a filename from title {item.title!r}: "
                 "it produced an empty slug."
             )
 
-        relative_path = f"{folder_name}/{slug}{extension}"
+        relative_path = f"{folder_name}/{name}{extension}"
         now = datetime.now()
 
         existing = self._index.get_by_id(item.id)
@@ -256,13 +256,21 @@ class StorageEngine:
 
         ``notes`` maps an item id to its ``(path, created_at)`` as found on
         disk. A file that is still where the index says it is stays put,
-        even if a copy of it carries the same id.
+        even if a copy of it carries the same id -- but not if it is another
+        item's note by now, because two of them traded names.
         """
         known = self._index.paths()
+        found = {
+            item_id: (path.relative_to(self.root).as_posix(), created_at)
+            for item_id, (path, created_at) in notes.items()
+        }
+        whose = {place: item_id for item_id, (place, _) in found.items()}
         self._index.follow(
             {
-                item_id: (path.relative_to(self.root).as_posix(), created_at)
-                for item_id, (path, created_at) in notes.items()
-                if item_id not in known or not (self.root / known[item_id]).exists()
+                item_id: place
+                for item_id, place in found.items()
+                if item_id not in known
+                or not (self.root / known[item_id]).exists()
+                or whose.get(known[item_id], item_id) != item_id
             }
         )

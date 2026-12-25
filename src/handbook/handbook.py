@@ -15,6 +15,7 @@ from handbook.models import Algorithm, KnowledgeItem
 from handbook.notes import Note, read_note, refresh_note, typed_text
 from handbook.notes.overlay import written_at
 from handbook.renderers.markdown_renderer import MarkdownRenderer
+from handbook.utils.slug import file_name
 
 
 class Handbook:
@@ -154,8 +155,9 @@ class Handbook:
             previous=old,
             fresh=self._renderer.render(item.model_copy(update=written)),
         )
-        still_generated_name = path.stem == previous.slug
-        new_path = path.with_stem(item.slug) if still_generated_name else path
+        name, new_path = file_name(item.title), path
+        if name and path.stem == file_name(previous.title):  # nobody renamed it
+            new_path = path.with_stem(name)
         if text == note.text and new_path == path:
             self._storage.claim(item, path)
             return path

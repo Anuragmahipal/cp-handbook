@@ -280,6 +280,27 @@ def test_a_renamed_or_moved_note_is_still_the_problems_note(
     assert list((vault_root / "Problems").rglob("*.md")) == [moved]
 
 
+def test_two_notes_that_trade_names_keep_their_own_facts(
+    vault_root: Path, sync, cf_submission_payload
+):
+    def _submissions(*ratings):
+        return [
+            cf_submission_payload(id=1, name="Sum", index="A", rating=ratings[0]),
+            cf_submission_payload(id=2, name="Max", index="B", rating=ratings[1]),
+        ]
+
+    sync(_submissions(None, None))
+    one, other = _note(vault_root, "sum.md"), _note(vault_root, "max.md")
+    aside = one.rename(vault_root / "aside")
+    other.rename(one)
+    aside.rename(other)
+
+    sync(_submissions(800, 2400))
+
+    assert 'title: "Max"' in one.read_text() and "rating: 2400" in one.read_text()
+    assert 'title: "Sum"' in other.read_text() and "rating: 800" in other.read_text()
+
+
 def test_a_note_copied_from_another_one_does_not_merge_two_problems(
     vault_root: Path, sync, cf_submission_payload
 ):
