@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from handbook import Handbook
 from handbook.exceptions import StorageError
+from handbook.models import Algorithm
+from handbook.notes import read_note
 from handbook.utils.filesystem import atomic_write, read_json
 
 
@@ -41,6 +44,27 @@ def test_what_cannot_be_written_leaves_the_file_alone(tmp_path: Path, flush: boo
 
     assert path.read_text() == "before"
     assert [p.name for p in tmp_path.iterdir()] == ["note.md"]
+
+
+def test_a_note_is_on_the_disk_before_the_old_one_goes(
+    hb: Handbook, vault_root: Path, monkeypatch
+):
+    """Whatever replaces a note somebody may have written in, that is."""
+    before = Algorithm(title="Hashing", id="a")
+    path = hb.store(before)
+    steps: list[str] = []
+    for name in ("fsync", "replace"):
+        step = getattr(os, name)
+        monkeypatch.setattr(
+            os, name, lambda *a, name=name, step=step: (steps.append(name), step(*a))
+        )
+
+    hb.append(read_note(path, vault_root), "mine")
+    assert steps == ["fsync", "replace"]
+
+    steps.clear()
+    hb.refresh(before.model_copy(update={"tags": ["x"]}), previous=before)
+    assert steps[:2] == ["fsync", "replace"]
 
 
 @pytest.mark.parametrize("damaged", ["", "{", "<<<<<<< HEAD\n{}", "[1]", "\x00"])
