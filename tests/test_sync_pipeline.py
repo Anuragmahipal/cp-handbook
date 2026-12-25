@@ -279,12 +279,24 @@ def test_all_submissions_stored_in_state_including_non_ac(
 ):
     """Every submission -- WA, TLE, AC -- must be stored as a historical record."""
     submissions = [
-        cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000),
-        cf_submission_payload(id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100),
-        cf_submission_payload(id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200),
-        cf_submission_payload(id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300),
-        cf_submission_payload(id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400),
-        cf_submission_payload(id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500),
+        cf_submission_payload(
+            id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+        ),
+        cf_submission_payload(
+            id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100
+        ),
+        cf_submission_payload(
+            id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200
+        ),
+        cf_submission_payload(
+            id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300
+        ),
+        cf_submission_payload(
+            id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400
+        ),
+        cf_submission_payload(
+            id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500
+        ),
         cf_submission_payload(id=7, verdict="SKIPPED", creation_time=1_700_000_600),
         cf_submission_payload(id=8, verdict="OK", creation_time=1_700_000_700),
     ]
@@ -307,7 +319,9 @@ def test_submission_history_reconstructs_on_reload(
     vault_root: Path, cf_submission_payload
 ):
     """After save + reload, the submission history for a problem must be intact."""
-    wa = cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000)
+    wa = cf_submission_payload(
+        id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+    )
     ac = cf_submission_payload(id=2, verdict="OK", creation_time=1_700_000_200)
     client = _client([wa, ac])
 

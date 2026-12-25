@@ -46,9 +46,7 @@ def _notes(vault_root: Path) -> set[str]:
 
 
 def _by_key(vault_root: Path) -> dict[str, object]:
-    return {
-        f"{p.contest_id}{p.index}": p for p in SyncState(vault_root).known_items()
-    }
+    return {f"{p.contest_id}{p.index}": p for p in SyncState(vault_root).known_items()}
 
 
 def _type_into(path: Path, old: str, new: str) -> None:

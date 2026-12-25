@@ -55,9 +55,12 @@ from __future__ import annotations
 
 from handbook.learning.compiler.algorithm import AlgorithmCompiler
 from handbook.learning.compiler.base import Compiler
-from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.contest import ContestCompiler
-from handbook.learning.compiler.exceptions import CompilerError, UnsupportedKnowledgeTypeError
+from handbook.learning.compiler.context import CompilationContext
+from handbook.learning.compiler.exceptions import (
+    CompilerError,
+    UnsupportedKnowledgeTypeError,
+)
 from handbook.learning.compiler.knowledge_compiler import KnowledgeCompiler
 from handbook.learning.compiler.mistake import MistakeCompiler
 from handbook.learning.compiler.pattern import PatternCompiler

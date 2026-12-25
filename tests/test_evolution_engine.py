@@ -128,7 +128,11 @@ def test_large_sync_records_an_event_per_problem_and_growth_for_shared_algorithm
     engine, log = _engine(vault_root)
     base = datetime(2026, 1, 1)
     problems = [
-        _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+        _problem(
+            f"P{i}",
+            base + timedelta(days=i),
+            algorithms=[Relation(target="Binary Search")],
+        )
         for i in range(150)
     ]
     algo = Algorithm(title="Binary Search")
@@ -158,7 +162,11 @@ def test_mastery_updates_incrementally_as_solves_accumulate(vault_root: Path):
 
     for i in range(6):
         problems.append(
-            _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+            _problem(
+                f"P{i}",
+                base + timedelta(days=i),
+                algorithms=[Relation(target="Binary Search")],
+            )
         )
         items = problems + [algo]
         graph = GraphBuilder(items).build()
@@ -166,7 +174,11 @@ def test_mastery_updates_incrementally_as_solves_accumulate(vault_root: Path):
         if report.mastery_changes:
             seen_statuses.append(report.mastery_changes[0].new_status)
 
-    assert seen_statuses == [ReviewStatus.LEARNING, ReviewStatus.DUE, ReviewStatus.MASTERED]
+    assert seen_statuses == [
+        ReviewStatus.LEARNING,
+        ReviewStatus.DUE,
+        ReviewStatus.MASTERED,
+    ]
     assert log.latest_mastery_for(algo.id) == ReviewStatus.MASTERED
 
 
@@ -182,7 +194,9 @@ def test_knowledge_growth_recorded_each_time_backlink_count_increases(vault_root
     assert report1.knowledge_growth[0].previous_total == 0
     assert report1.knowledge_growth[0].new_total == 1
 
-    p2 = _problem("P1", base + timedelta(days=1), algorithms=[Relation(target="Binary Search")])
+    p2 = _problem(
+        "P1", base + timedelta(days=1), algorithms=[Relation(target="Binary Search")]
+    )
     items = [p1, p2, algo]
     graph = GraphBuilder(items).build()
     report2 = engine.evolve(items, graph)
@@ -216,7 +230,11 @@ def test_per_item_timeline_ordering_mixes_solves_growth_and_mastery_correctly(
     problems: list[Problem] = []
     for i in range(3):
         problems.append(
-            _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+            _problem(
+                f"P{i}",
+                base + timedelta(days=i),
+                algorithms=[Relation(target="Binary Search")],
+            )
         )
         items = problems + [algo]
         graph = GraphBuilder(items).build()

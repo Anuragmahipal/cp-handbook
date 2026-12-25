@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from handbook.sync.codeforces import CFProblem, CFSubmission
 from handbook.sync.mapping import build_problem_item, build_submission

@@ -36,7 +36,7 @@ def _marked(text: str) -> list[tuple]:
     [
         "Halve the range.",
         "Precompute 2^k-th ancestors: O(n log n), not O(n*m).",
-        "dp_i_j = min(dp_i_k + a[k][j]) & \"quotes\" <b>",
+        'dp_i_j = min(dp_i_k + a[k][j]) & "quotes" <b>',
         "two\nlines",
         "it costs $5, or $6",
         "-1 and 3 - 4",

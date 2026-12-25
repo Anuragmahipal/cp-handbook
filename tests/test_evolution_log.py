@@ -5,13 +5,22 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from handbook.evolution.events import EventKind, KnowledgeGrowth, LearningEvent, MasteryChange
+from handbook.evolution.events import (
+    EventKind,
+    KnowledgeGrowth,
+    LearningEvent,
+    MasteryChange,
+)
 from handbook.evolution.log import EvolutionLog
 from handbook.learning.enums import ReviewStatus
 
 
-def _event(event_id: str, item_id: str = "p1", when: datetime = datetime(2026, 1, 1)) -> LearningEvent:
-    return LearningEvent(id=event_id, kind=EventKind.SOLVED, item_id=item_id, when=when, summary="x")
+def _event(
+    event_id: str, item_id: str = "p1", when: datetime = datetime(2026, 1, 1)
+) -> LearningEvent:
+    return LearningEvent(
+        id=event_id, kind=EventKind.SOLVED, item_id=item_id, when=when, summary="x"
+    )
 
 
 def test_append_writes_a_new_event(vault_root: Path):

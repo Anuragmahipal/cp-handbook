@@ -105,9 +105,7 @@ def test_random_text_survives(seed: int, tmp_path: Path):
         _assert_round_trip(item, tmp_path)
 
 
-@pytest.mark.parametrize(
-    "item", _items("Plain"), ids=lambda item: type(item).__name__
-)
+@pytest.mark.parametrize("item", _items("Plain"), ids=lambda item: type(item).__name__)
 def test_a_note_without_tags_or_aliases_has_empty_lists(item, tmp_path: Path):
     bare = item.model_copy(update={"tags": [], "aliases": []})
 
@@ -179,9 +177,7 @@ def test_a_title_somebody_quoted_properly_themselves_is_left_alone(
     vault_root = legacy_vault("healthy")
     path = vault_root / "Problems" / "the-quoted-problem.md"
     mine = "title: 'The \"Quoted\" \\ Problem'"
-    path.write_text(
-        path.read_text().replace('title: "The "Quoted" \\ Problem"', mine)
-    )
+    path.write_text(path.read_text().replace('title: "The "Quoted" \\ Problem"', mine))
 
     run_sync("anurag", vault_root=vault_root, client=codeforces(legacy_submissions))
 

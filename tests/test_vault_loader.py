@@ -333,9 +333,7 @@ def test_a_link_in_a_sentence_is_an_edge_in_the_graph(sync, type_into, vault_roo
 # -- notes the handbook didn't write -----------------------------------------------
 
 
-def test_a_note_written_by_hand_is_an_item_like_any_other(
-    sync, vault_root: Path, page
-):
+def test_a_note_written_by_hand_is_an_item_like_any_other(sync, vault_root: Path, page):
     sync()
     note = vault_root / "Algorithms" / "Trees" / "Fenwick Tree.md"
     note.parent.mkdir()
@@ -376,9 +374,7 @@ def test_every_folder_makes_its_own_kind(sync, vault_root: Path):
     assert kinds["My Topics"] == "topic"
 
 
-def test_a_problem_from_another_judge_can_be_written_down(
-    sync, vault_root: Path, page
-):
+def test_a_problem_from_another_judge_can_be_written_down(sync, vault_root: Path, page):
     sync()
     (vault_root / "Problems" / "Frog 1.md").write_text(
         "---\nplatform: AtCoder\ncontest: DP Contest\nindex: A\nrating: 800\n"
@@ -659,9 +655,7 @@ def _queue(vault_root: Path) -> list[str]:
     return re.findall(r"<li>(?:<a[^>]*>)?([^<]+)", card)
 
 
-def test_the_review_queue_lists_what_somebody_marked(
-    sync, type_into, vault_root: Path
-):
+def test_the_review_queue_lists_what_somebody_marked(sync, type_into, vault_root: Path):
     """It was always empty: nothing ever set the status it looks for."""
     sync()
     assert _queue(vault_root) == []
@@ -690,5 +684,3 @@ def test_the_review_queue_lists_topics_the_solve_count_calls_due(
     sync()
 
     assert _queue(vault_root) == []
-
-

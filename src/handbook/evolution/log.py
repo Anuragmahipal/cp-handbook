@@ -118,7 +118,11 @@ class EvolutionLog:
         baseline :class:`~handbook.evolution.engine.
         LearningEvolutionEngine` diffs the live graph count against to
         decide whether growth actually happened this run."""
-        growths = [event for event in self.events_for(item_id) if isinstance(event, KnowledgeGrowth)]
+        growths = [
+            event
+            for event in self.events_for(item_id)
+            if isinstance(event, KnowledgeGrowth)
+        ]
         if not growths:
             return 0
         return max(growths, key=lambda event: event.when).new_total
@@ -127,7 +131,11 @@ class EvolutionLog:
         """The most recently recorded mastery status for ``item_id``,
         or :attr:`~handbook.learning.enums.ReviewStatus.NEW` if none
         has ever been recorded."""
-        changes = [event for event in self.events_for(item_id) if isinstance(event, MasteryChange)]
+        changes = [
+            event
+            for event in self.events_for(item_id)
+            if isinstance(event, MasteryChange)
+        ]
         if not changes:
             return ReviewStatus.NEW
         return max(changes, key=lambda event: event.when).new_status

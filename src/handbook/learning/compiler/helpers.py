@@ -49,6 +49,12 @@ from uuid import UUID, uuid5
 
 from handbook.graph import Edge, Node
 from handbook.learning.blocks import Block, Callout, TextBlock
+from handbook.learning.compiler.context import CompilationContext
+from handbook.learning.compiler.markdown import (
+    markdown_blocks,
+    markdown_line,
+    plain_text,
+)
 from handbook.learning.enums import (
     AnchorType,
     CalloutKind,
@@ -60,13 +66,6 @@ from handbook.learning.page import Page, PageMetadata, Section
 from handbook.learning.review import MemoryAnchor, ReviewCue
 from handbook.learning.richtext import RichText, Span
 from handbook.models.base import KnowledgeItem
-
-from handbook.learning.compiler.context import CompilationContext
-from handbook.learning.compiler.markdown import (
-    markdown_blocks,
-    markdown_line,
-    plain_text,
-)
 
 _ID_NAMESPACE = UUID("6f5f6d9a-9b1c-4b7e-8a2f-2f2a3f7e5c11")
 """Fixed namespace for this package's uuid5-derived ids. Any constant
@@ -127,7 +126,9 @@ def base_metadata(
     )
 
 
-def build_page(item: KnowledgeItem, metadata: PageMetadata, sections: Sequence[Section]) -> Page:
+def build_page(
+    item: KnowledgeItem, metadata: PageMetadata, sections: Sequence[Section]
+) -> Page:
     """The top-level ``Page`` for one compiled item: a deterministic id,
     ``item``'s own timestamps, and the sections a concrete compiler
     already assembled.
@@ -201,7 +202,9 @@ def plain_text_block(
     item: KnowledgeItem, qualifier: str, text: str, *, role: TextRole = TextRole.BODY
 ) -> TextBlock:
     """A single-paragraph ``TextBlock`` with a deterministic id."""
-    return TextBlock(id=stable_id(item, qualifier), role=role, content=RichText.plain(text))
+    return TextBlock(
+        id=stable_id(item, qualifier), role=role, content=RichText.plain(text)
+    )
 
 
 def typed_blocks(
@@ -365,7 +368,9 @@ def related_pairs(
         return []
     pairs = context.graph.related(item.id, direction=direction)
     matches = [
-        (edge, node) for edge, node in pairs if _edge_matches(edge, field_name=field_name)
+        (edge, node)
+        for edge, node in pairs
+        if _edge_matches(edge, field_name=field_name)
     ]
     if other_kind is not None:
         matches = [(edge, node) for edge, node in matches if node.kind == other_kind]
@@ -416,10 +421,14 @@ def linked_list_block(
     for i, (edge, node) in enumerate(pairs):
         if i > 0:
             spans.append(Span(text=", "))
-        spans.append(Span(text=node.title, emphasis=(Emphasis.STRONG,), link_target=node.id))
+        spans.append(
+            Span(text=node.title, emphasis=(Emphasis.STRONG,), link_target=node.id)
+        )
         if edge.notes:
             spans.extend(_in_parentheses(markdown_line(edge.notes)))
-    return TextBlock(id=stable_id(item, qualifier), content=RichText(spans=tuple(spans)))
+    return TextBlock(
+        id=stable_id(item, qualifier), content=RichText(spans=tuple(spans))
+    )
 
 
 def _in_parentheses(text: RichText) -> list[Span]:
@@ -446,7 +455,9 @@ def related_section(
     return plain_section(item, qualifier, heading, (block,))
 
 
-def prerequisites_section(context: CompilationContext, item: KnowledgeItem) -> Section | None:
+def prerequisites_section(
+    context: CompilationContext, item: KnowledgeItem
+) -> Section | None:
     """The "Prerequisites" section every knowledge type shares, since
     ``prerequisites`` is a base ``KnowledgeItem`` field (see
     ``handbook.models.base.KnowledgeItem``) -- one shared implementation
@@ -457,7 +468,9 @@ def prerequisites_section(context: CompilationContext, item: KnowledgeItem) -> S
     return related_section(item, "prerequisites", "Prerequisites", pairs)
 
 
-def see_also_section(context: CompilationContext, item: KnowledgeItem) -> Section | None:
+def see_also_section(
+    context: CompilationContext, item: KnowledgeItem
+) -> Section | None:
     """The notes ``item``'s own note links to, and those that link to it --
     apart from the ones another section shows already, because they are
     related in some more specific way."""
@@ -588,7 +601,9 @@ def pick_anchor(*candidates: tuple[str, str | None, str]) -> AnchorSpec | None:
 # -- evolution-derived "Learning History" section (Part 4) -------------------
 
 
-def learning_history_section(context: CompilationContext, item: KnowledgeItem) -> Section | None:
+def learning_history_section(
+    context: CompilationContext, item: KnowledgeItem
+) -> Section | None:
     """Every page's chronological learning history -- "Solved / Learned
     Binary Search / now used by 3 problems / mastery advanced to
     learning", in the order it actually happened -- built from
@@ -607,8 +622,14 @@ def learning_history_section(context: CompilationContext, item: KnowledgeItem) -
     entries = context.evolution.timeline_entries(item.id)
     if not entries:
         return None
-    lines = [f"{entry.when.date().isoformat()} \u2014 {entry.label}" for entry in entries]
+    lines = [
+        f"{entry.when.date().isoformat()} \u2014 {entry.label}" for entry in entries
+    ]
     callout = bulleted_callout(
-        item, "learning-history", kind=CalloutKind.TIP, title="Learning History", lines=lines
+        item,
+        "learning-history",
+        kind=CalloutKind.TIP,
+        title="Learning History",
+        lines=lines,
     )
     return plain_section(item, "learning-history", "Learning History", (callout,))

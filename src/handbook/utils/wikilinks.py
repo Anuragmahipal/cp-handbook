@@ -45,6 +45,4 @@ def names_linked_in(text: str) -> list[str]:
 
 def without_wikilinks(text: str) -> str:
     """``text`` with every link replaced by the words it shows."""
-    return WIKILINK.sub(
-        lambda link: link["text"] or linked_name(link["target"]), text
-    )
+    return WIKILINK.sub(lambda link: link["text"] or linked_name(link["target"]), text)

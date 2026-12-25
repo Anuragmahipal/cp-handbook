@@ -72,7 +72,7 @@ def test_rebuild_preserves_submission_history(vault_root: Path, cf_submission_pa
     client = _client([wa1, wa2, ac])
     run_sync("someone", vault_root=vault_root, client=client)
 
-    report = run_rebuild("someone", vault_root=vault_root)
+    run_rebuild("someone", vault_root=vault_root)
 
     state = SyncState(vault_root)
     items = state.known_items()

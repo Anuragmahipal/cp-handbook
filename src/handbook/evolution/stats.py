@@ -24,8 +24,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 from handbook.evolution.log import EvolutionLog
 from handbook.graph import KnowledgeGraph, Node
@@ -54,7 +55,10 @@ def _problem_solve_time(problem: Problem) -> datetime | None:
 
 
 def backlink_problems(
-    graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict[str, KnowledgeItem]
+    graph: KnowledgeGraph,
+    item_id: str,
+    field_name: str,
+    items_by_id: dict[str, KnowledgeItem],
 ) -> list[Problem]:
     """Every ``Problem`` that references ``item_id`` via ``field_name``
     (``"algorithms"``/``"patterns"``/``"mistakes"``), resolved from the
@@ -184,7 +188,10 @@ def algorithm_evolution_stats(
         frequency = round(total / span_weeks, 2)
 
     histogram = _rating_histogram(problems)
-    recent = [(p.title, _problem_solve_time(p)) for p in problems[-_RECENT_ACTIVITY_LIMIT:][::-1]]
+    recent = [
+        (p.title, _problem_solve_time(p))
+        for p in problems[-_RECENT_ACTIVITY_LIMIT:][::-1]
+    ]
     progression = [(p.title, _problem_solve_time(p), p.rating) for p in problems]
     velocity = _learning_velocity(problems)
 
@@ -205,7 +212,11 @@ def _rating_histogram(problems: Sequence[Problem]) -> list[RatingBucket]:
     for problem in problems:
         counts[_bucket_label(problem.rating)] += 1
     ordered_labels = _bucket_labels()
-    return [RatingBucket(label=label, count=counts.get(label, 0)) for label in ordered_labels if counts.get(label, 0) > 0]
+    return [
+        RatingBucket(label=label, count=counts.get(label, 0))
+        for label in ordered_labels
+        if counts.get(label, 0) > 0
+    ]
 
 
 def _bucket_labels() -> list[str]:
@@ -224,9 +235,14 @@ def _bucket_label(rating: int | None) -> str:
         return "unrated"
     if rating >= _RATING_BUCKET_CEILING:
         return f"{_RATING_BUCKET_CEILING}+"
-    floor = _RATING_BUCKET_FLOOR + (
-        (max(rating, _RATING_BUCKET_FLOOR) - _RATING_BUCKET_FLOOR) // _RATING_BUCKET_WIDTH
-    ) * _RATING_BUCKET_WIDTH
+    floor = (
+        _RATING_BUCKET_FLOOR
+        + (
+            (max(rating, _RATING_BUCKET_FLOOR) - _RATING_BUCKET_FLOOR)
+            // _RATING_BUCKET_WIDTH
+        )
+        * _RATING_BUCKET_WIDTH
+    )
     return f"{floor}-{floor + _RATING_BUCKET_WIDTH - 1}"
 
 
@@ -279,7 +295,9 @@ def personal_statistics(
     )
     rated = [p for p in solved if p.rating is not None]
 
-    average_rating = round(sum(p.rating for p in rated) / len(rated), 1) if rated else None
+    average_rating = (
+        round(sum(p.rating for p in rated) / len(rated), 1) if rated else None
+    )
     rating_growth = _rating_growth(rated)
 
     reference = _problem_solve_time(solved[-1]) if solved else None
@@ -354,7 +372,7 @@ def _solve_streaks(solved: Sequence[Problem]) -> tuple[int, int]:
         return 0, 0
     longest = 1
     current = 1
-    for previous_day, day in zip(days, days[1:]):
+    for previous_day, day in pairwise(days):
         if (day - previous_day) <= _STREAK_GAP_TOLERANCE:
             current += 1
         else:

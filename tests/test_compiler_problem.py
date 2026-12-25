@@ -5,7 +5,14 @@ from __future__ import annotations
 from handbook.graph import GraphBuilder
 from handbook.learning.compiler import KnowledgeCompiler
 from handbook.learning.enums import CalloutKind
-from handbook.models import Algorithm, Difficulty, Mistake, Platform, Problem, ProblemSource
+from handbook.models import (
+    Algorithm,
+    Difficulty,
+    Mistake,
+    Platform,
+    Problem,
+    ProblemSource,
+)
 
 
 def _headings(page) -> list[str]:
@@ -13,13 +20,17 @@ def _headings(page) -> list[str]:
 
 
 def test_minimal_problem_always_gets_an_overview_section():
-    problem = Problem(title="Bare Problem", platform=Platform.CODEFORCES, contest="1", index="A")
+    problem = Problem(
+        title="Bare Problem", platform=Platform.CODEFORCES, contest="1", index="A"
+    )
     graph = GraphBuilder([problem]).build()
     result = KnowledgeCompiler(graph).compile(problem)
 
     assert _headings(result.page) == ["Overview"]
     overview = result.page.sections[0]
-    assert len(overview.memory_anchors) == 1  # Overview is always present -> always anchored
+    assert (
+        len(overview.memory_anchors) == 1
+    )  # Overview is always present -> always anchored
 
 
 def test_overview_mentions_platform_contest_index_and_rating():
@@ -139,7 +150,9 @@ def test_mistakes_section_merges_authored_and_backlinked_relations():
         s for s in result.page.sections if s.heading.as_plain_text() == "Mistakes"
     )
     text = " ".join(
-        b.content.as_plain_text() if b.block_type == "text" else b.body[0].content.as_plain_text()
+        b.content.as_plain_text()
+        if b.block_type == "text"
+        else b.body[0].content.as_plain_text()
         for b in mistakes_section.blocks
     )
     assert "Authored Mistake" in text

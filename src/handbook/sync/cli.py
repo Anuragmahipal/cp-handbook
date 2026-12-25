@@ -374,7 +374,8 @@ def _print_report(report: SyncReport) -> None:
             f"Materialized [bold]{len(report.materialization.created)}[/bold] "
             "new knowledge item(s): "
             + ", ".join(
-                f"{m.item.title} ({m.item.KIND})" for m in report.materialization.created
+                f"{m.item.title} ({m.item.KIND})"
+                for m in report.materialization.created
             )
         )
     if report.materialization is not None and report.materialization.warnings:
@@ -389,9 +390,13 @@ def _print_report(report: SyncReport) -> None:
     if report.evolution is not None and not report.evolution.is_empty:
         parts = []
         if report.evolution.learning_events:
-            parts.append(f"{len(report.evolution.learning_events)} new learning event(s)")
+            parts.append(
+                f"{len(report.evolution.learning_events)} new learning event(s)"
+            )
         if report.evolution.knowledge_growth:
-            parts.append(f"{len(report.evolution.knowledge_growth)} knowledge growth update(s)")
+            parts.append(
+                f"{len(report.evolution.knowledge_growth)} knowledge growth update(s)"
+            )
         if report.evolution.mastery_changes:
             parts.append(f"{len(report.evolution.mastery_changes)} mastery change(s)")
         console.print("Evolution: " + ", ".join(parts))

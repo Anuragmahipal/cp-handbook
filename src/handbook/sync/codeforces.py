@@ -15,7 +15,7 @@ import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 _BASE_URL = "https://codeforces.com/api"
@@ -138,7 +138,7 @@ class CFContest:
     def start_time(self) -> datetime | None:
         if self.start_time_seconds is None:
             return None
-        return datetime.fromtimestamp(self.start_time_seconds, tz=timezone.utc)
+        return datetime.fromtimestamp(self.start_time_seconds, tz=UTC)
 
     @property
     def duration_minutes(self) -> int:
@@ -251,7 +251,7 @@ class CodeforcesClient:
         return CFSubmission(
             id=data["id"],
             contest_id=data.get("contestId"),
-            creation_time=datetime.fromtimestamp(data["creationTimeSeconds"], tz=timezone.utc),
+            creation_time=datetime.fromtimestamp(data["creationTimeSeconds"], tz=UTC),
             creation_time_seconds=data["creationTimeSeconds"],
             relative_time_seconds=data.get("relativeTimeSeconds"),
             problem=cls._parse_problem(data["problem"]),

@@ -44,8 +44,8 @@ from handbook.learning.compiler.base import Compiler
 from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.helpers import (
     base_metadata,
-    bulleted_callout,
     build_page,
+    bulleted_callout,
     learning_history_section,
     linked_list_block,
     merge_pairs,
@@ -102,8 +102,12 @@ class ProblemCompiler(Compiler[Problem]):
         else:
             warnings.append("no contest recorded in the graph.")
 
-        algorithms = related_pairs(context, item, field_name="algorithms", direction="out")
-        algorithms_section = related_section(item, "algorithms", "Algorithms Used", algorithms)
+        algorithms = related_pairs(
+            context, item, field_name="algorithms", direction="out"
+        )
+        algorithms_section = related_section(
+            item, "algorithms", "Algorithms Used", algorithms
+        )
         if algorithms_section is not None:
             sections.append(algorithms_section)
         else:
@@ -131,11 +135,17 @@ class ProblemCompiler(Compiler[Problem]):
         mistake_pairs = merge_pairs(
             related_pairs(context, item, field_name="mistakes", direction="out"),
             related_pairs(
-                context, item, field_name="related_problems", direction="in", other_kind="mistake"
+                context,
+                item,
+                field_name="related_problems",
+                direction="in",
+                other_kind="mistake",
             ),
         )
         if mistake_pairs:
-            mistake_blocks.append(linked_list_block(item, "block:mistakes:list", mistake_pairs))
+            mistake_blocks.append(
+                linked_list_block(item, "block:mistakes:list", mistake_pairs)
+            )
         if mistake_blocks:
             sections.append(plain_section(item, "mistakes", "Mistakes", mistake_blocks))
         else:

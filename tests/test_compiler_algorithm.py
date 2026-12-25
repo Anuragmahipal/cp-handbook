@@ -47,7 +47,9 @@ def test_implementation_uses_cpp_as_default_language():
     graph = GraphBuilder([algo]).build()
     result = KnowledgeCompiler(graph).compile(algo)
 
-    code_section = next(s for s in result.page.sections if s.heading.as_plain_text() == "Implementation")
+    code_section = next(
+        s for s in result.page.sections if s.heading.as_plain_text() == "Implementation"
+    )
     assert code_section.blocks[0].language == "cpp"
     assert code_section.blocks[0].source == "int main() {}"
 
@@ -57,7 +59,9 @@ def test_pitfalls_become_a_bulleted_pitfall_callout():
     graph = GraphBuilder([algo]).build()
     result = KnowledgeCompiler(graph).compile(algo)
 
-    section = next(s for s in result.page.sections if s.heading.as_plain_text() == "Pitfalls")
+    section = next(
+        s for s in result.page.sections if s.heading.as_plain_text() == "Pitfalls"
+    )
     callout = section.blocks[0]
     assert callout.kind == CalloutKind.PITFALL
     assert [b.content.as_plain_text() for b in callout.body] == [
@@ -111,7 +115,9 @@ def test_related_problems_merges_authored_and_backlinked_relations():
     result = KnowledgeCompiler(graph).compile(algo)
 
     section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Related Problems"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Related Problems"
     )
     text = section.blocks[0].content.as_plain_text()
     assert "Authored Problem" in text
@@ -131,7 +137,9 @@ def test_related_problems_deduplicates_when_both_sides_author_the_link():
     result = KnowledgeCompiler(graph).compile(algo)
 
     section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Related Problems"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Related Problems"
     )
     assert section.blocks[0].content.as_plain_text().count("Shared Problem") == 1
 
@@ -144,7 +152,9 @@ def test_related_patterns_reads_pattern_backlinks_only():
     result = KnowledgeCompiler(graph).compile(algo)
 
     patterns_section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Related Patterns"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Related Patterns"
     )
     mistakes_section = next(
         s for s in result.page.sections if s.heading.as_plain_text() == "Mistakes"
@@ -156,7 +166,9 @@ def test_related_patterns_reads_pattern_backlinks_only():
 
 
 def test_prerequisites_section_reflects_graph_edges():
-    algo = Algorithm(title="Heavy-Light Decomposition", prerequisites=["Segment Tree", "DFS"])
+    algo = Algorithm(
+        title="Heavy-Light Decomposition", prerequisites=["Segment Tree", "DFS"]
+    )
     segment_tree = Algorithm(title="Segment Tree")
     dfs = Algorithm(title="DFS")
     graph = GraphBuilder([algo, segment_tree, dfs]).build()

@@ -84,7 +84,9 @@ def test_round_trip_preserves_memory_anchors_and_review_cues():
     for item in items:
         result = compiler.compile(item)
         loaded = load_page(dump_page(result.page))
-        original_anchors = [a.id for s in result.page.sections for a in s.memory_anchors]
+        original_anchors = [
+            a.id for s in result.page.sections for a in s.memory_anchors
+        ]
         loaded_anchors = [a.id for s in loaded.sections for a in s.memory_anchors]
         assert original_anchors == loaded_anchors
 

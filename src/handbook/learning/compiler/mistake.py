@@ -120,9 +120,15 @@ class MistakeCompiler(Compiler[Mistake]):
             sections.append(notes)
 
         related_problems = merge_pairs(
-            related_pairs(context, item, field_name="related_problems", direction="out"),
             related_pairs(
-                context, item, field_name="mistakes", direction="in", other_kind="problem"
+                context, item, field_name="related_problems", direction="out"
+            ),
+            related_pairs(
+                context,
+                item,
+                field_name="mistakes",
+                direction="in",
+                other_kind="problem",
             ),
         )
         related_problems_section = related_section(

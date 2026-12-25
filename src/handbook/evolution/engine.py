@@ -34,7 +34,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID, uuid5
 
-from handbook.evolution.events import EventKind, KnowledgeGrowth, LearningEvent, MasteryChange
+from handbook.evolution.events import (
+    EventKind,
+    KnowledgeGrowth,
+    LearningEvent,
+    MasteryChange,
+)
 from handbook.evolution.log import EvolutionLog
 from handbook.graph import KnowledgeGraph
 from handbook.learning.enums import ReviewStatus
@@ -112,11 +117,15 @@ def _backlink_count(graph: KnowledgeGraph, item_id: str, field_name: str) -> int
         return 0
     provenance = f"field:{field_name}"
     return sum(
-        1 for edge, _node in graph.related(item_id, direction="in") if edge.provenance == provenance
+        1
+        for edge, _node in graph.related(item_id, direction="in")
+        if edge.provenance == provenance
     )
 
 
-def _latest_backlink_time(graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict):
+def _latest_backlink_time(
+    graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict
+):
     if graph.get(item_id) is None:
         return None
     provenance = f"field:{field_name}"
@@ -146,7 +155,9 @@ class EvolutionReport:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.learning_events or self.knowledge_growth or self.mastery_changes)
+        return not (
+            self.learning_events or self.knowledge_growth or self.mastery_changes
+        )
 
 
 class LearningEvolutionEngine:
@@ -190,7 +201,9 @@ class LearningEvolutionEngine:
             mastery_changes=mastery_changes,
         )
 
-    def _record_problem_events(self, items: Sequence[KnowledgeItem]) -> list[LearningEvent]:
+    def _record_problem_events(
+        self, items: Sequence[KnowledgeItem]
+    ) -> list[LearningEvent]:
         recorded: list[LearningEvent] = []
         for item in items:
             if item.kind != "problem":
@@ -205,7 +218,10 @@ class LearningEvolutionEngine:
             if solved and hasattr(item, "solved_at") and item.solved_at is not None:
                 when = item.solved_at
                 creation_time_seconds = int(when.timestamp())
-            elif hasattr(item, "first_attempted_at") and item.first_attempted_at is not None:
+            elif (
+                hasattr(item, "first_attempted_at")
+                and item.first_attempted_at is not None
+            ):
                 when = item.first_attempted_at
                 creation_time_seconds = int(when.timestamp())
             else:
@@ -266,7 +282,8 @@ class LearningEvolutionEngine:
                     item_id=item.id,
                     when=fallback_when,
                     summary=(
-                        f"{item.title}: mastery {previous_status.value} → {new_status.value}"
+                        f"{item.title}: mastery {previous_status.value} → "
+                        f"{new_status.value}"
                     ),
                     previous_status=previous_status,
                     new_status=new_status,

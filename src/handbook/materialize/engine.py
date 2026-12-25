@@ -69,7 +69,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
 from handbook.exceptions import DuplicateItemError
@@ -96,7 +96,7 @@ def _materialized_id(kind: str, slug: str) -> str:
 
 def _provenance_note(reference_count: int) -> str:
     plural = "problem" if reference_count == 1 else "problems"
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     return (
         f"Auto-materialized by the Materialization Engine on {today}, from "
         f"{reference_count} referencing {plural}. This shell only carries "
@@ -288,7 +288,10 @@ class MaterializationEngine:
                 skipped.append(info["title"])
 
         return MaterializationReport(
-            created=created, already_known=already_known, skipped=skipped, warnings=warnings
+            created=created,
+            already_known=already_known,
+            skipped=skipped,
+            warnings=warnings,
         )
 
     # -- Contest, from Problem.contest_id / Problem.contest --
@@ -353,7 +356,10 @@ class MaterializationEngine:
                 skipped.append(info["title"])
 
         return MaterializationReport(
-            created=created, already_known=already_known, skipped=skipped, warnings=warnings
+            created=created,
+            already_known=already_known,
+            skipped=skipped,
+            warnings=warnings,
         )
 
     def _store(self, item: KnowledgeItem, warnings: list[str]) -> bool:

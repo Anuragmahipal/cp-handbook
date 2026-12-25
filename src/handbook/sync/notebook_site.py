@@ -56,7 +56,6 @@ from html import escape
 from pathlib import Path
 
 from handbook.core.folders import resolve_folder
-from handbook.graph import KnowledgeGraph
 from handbook.evolution.events import EventKind
 from handbook.evolution.log import EvolutionLog
 from handbook.evolution.stats import (
@@ -65,6 +64,7 @@ from handbook.evolution.stats import (
     review_status,
     times_made,
 )
+from handbook.graph import KnowledgeGraph
 from handbook.learning.compiler import KnowledgeCompiler, UnsupportedKnowledgeTypeError
 from handbook.learning.page import Page
 from handbook.models import KnowledgeStatus, Problem
@@ -216,7 +216,9 @@ def build_notebook_site(
 
 
 def _compile_all(
-    items: Sequence[KnowledgeItem], graph: KnowledgeGraph, evolution: EvolutionLog | None = None
+    items: Sequence[KnowledgeItem],
+    graph: KnowledgeGraph,
+    evolution: EvolutionLog | None = None,
 ) -> list[_CompiledEntry]:
     items_by_id = {item.id: item for item in items}
     compiler = KnowledgeCompiler(graph, evolution=evolution, items_by_id=items_by_id)
@@ -311,7 +313,9 @@ def _render_prev_next(nav_group: list[_CompiledEntry], position: int) -> str:
     else:
         parts.append('<span class="site-pagenav-spacer"></span>')
 
-    parts.append('<a class="site-pagenav-home" href="../index.html">Back to Dashboard</a>')
+    parts.append(
+        '<a class="site-pagenav-home" href="../index.html">Back to Dashboard</a>'
+    )
 
     if position < len(nav_group) - 1:
         next_entry = nav_group[position + 1]
@@ -328,7 +332,9 @@ def _render_prev_next(nav_group: list[_CompiledEntry], position: int) -> str:
 
 # == cross-page linkification ==================================================
 
-_LINK_SPAN_RE = re.compile(r'<span class="lir-link" title="([^"]*)">(.*?)</span>', re.DOTALL)
+_LINK_SPAN_RE = re.compile(
+    r'<span class="lir-link" title="([^"]*)">(.*?)</span>', re.DOTALL
+)
 _BODY_OPEN_RE = re.compile(r'<body class="lir-page">\n')
 _BODY_CLOSE = "\n</body>"
 
@@ -336,8 +342,9 @@ _BODY_CLOSE = "\n</body>"
 def _linkify(html_fragment: str, link_map: dict[str, str], *, href_prefix: str) -> str:
     """Rewrite every inert ``lir-link`` placeholder span into a real
     ``<a href>`` when its target resolved to a compiled page this run, or
-    is an address on the web; left as plain (unlinked) text otherwise -- e.g. a relation naming
-    something that isn't itself in the vault. Graceful degradation, not
+    is an address on the web; left as plain (unlinked) text otherwise --
+    e.g. a relation naming something that isn't itself in the vault.
+    Graceful degradation, not
     an error: a compiler-level ``related_pairs()`` already treats a
     missing far side as "nothing to show" (see
     ``handbook.learning.compiler.helpers``); a missing link target here
@@ -375,7 +382,9 @@ def _extract_body(html: str) -> str | None:
     return html[start:end]
 
 
-def _page_content(rendered: RenderResult, link_map: dict[str, str], *, href_prefix: str) -> str:
+def _page_content(
+    rendered: RenderResult, link_map: dict[str, str], *, href_prefix: str
+) -> str:
     body = _extract_body(rendered.html)
     if body is None:
         # Defensive fallback only -- would trigger if NotebookRenderer's
@@ -413,7 +422,10 @@ def _timeline_events(
         if item.kind == "problem" and hasattr(item, "solved_at"):
             if item.solved_at is not None:
                 when = item.solved_at
-            elif hasattr(item, "first_attempted_at") and item.first_attempted_at is not None:
+            elif (
+                hasattr(item, "first_attempted_at")
+                and item.first_attempted_at is not None
+            ):
                 when = item.first_attempted_at
             else:
                 when = item.created_at
@@ -451,15 +463,20 @@ def _render_timeline(events: Sequence[_TimelineEvent], *, href_prefix: str) -> s
     for event in trimmed:
         month_label = event.when.strftime("%B %Y")
         if month_label != current_month:
-            parts.append(f'<div class="site-timeline-month">{escape(month_label)}</div>')
+            parts.append(
+                f'<div class="site-timeline-month">{escape(month_label)}</div>'
+            )
             current_month = month_label
         if event.rel_path:
             href = escape(f"{href_prefix}{event.rel_path}", quote=True)
             parts.append(
-                f'<a class="site-timeline-event" href="{href}">{escape(event.label)}</a>'
+                f'<a class="site-timeline-event" href="{href}">'
+                f"{escape(event.label)}</a>"
             )
         else:
-            parts.append(f'<div class="site-timeline-event">{escape(event.label)}</div>')
+            parts.append(
+                f'<div class="site-timeline-event">{escape(event.label)}</div>'
+            )
     return "".join(parts)
 
 
@@ -489,7 +506,8 @@ def _render_page_chrome(
         "</head>\n"
         f"{_PAGE_MARK}\n"
         '<div class="site-shell">\n'
-        f'<aside class="site-sidebar" aria-label="Learning timeline">{timeline_html}</aside>\n'
+        '<aside class="site-sidebar" aria-label="Learning timeline">'
+        f"{timeline_html}</aside>\n"
         '<div class="site-main">\n'
         f"{breadcrumbs}\n"
         f'<div class="site-page-content">{content}</div>\n'
@@ -563,7 +581,9 @@ def _linked_list(items: Sequence[tuple[str, str]]) -> str:
     lines = []
     for label, href in items:
         if href:
-            lines.append(f'<li><a href="{escape(href, quote=True)}">{escape(label)}</a></li>')
+            lines.append(
+                f'<li><a href="{escape(href, quote=True)}">{escape(label)}</a></li>'
+            )
         else:
             lines.append(f"<li>{escape(label)}</li>")
     return f'<ul class="site-list">{"".join(lines)}</ul>'
@@ -585,7 +605,8 @@ def _render_browse_by_kind(entries: Sequence[_CompiledEntry]) -> str:
         group = sorted(by_folder[folder], key=lambda e: e.item.title.lower())
         list_html = _linked_list([(e.item.title, e.rel_path) for e in group])
         cards.append(
-            f'<section class="site-dashboard-card" id="{escape(folder.lower(), quote=True)}">'
+            '<section class="site-dashboard-card" '
+            f'id="{escape(folder.lower(), quote=True)}">'
             f"<h2>{escape(folder)} ({len(group)})</h2>{list_html}</section>"
         )
     return "".join(cards)
@@ -600,13 +621,16 @@ def _render_personal_statistics(
     """
     if evolution is None:
         return ""
-    growth_events = sum(1 for event in evolution.events() if event.kind == EventKind.KNOWLEDGE_GROWTH)
+    growth_events = sum(
+        1 for event in evolution.events() if event.kind == EventKind.KNOWLEDGE_GROWTH
+    )
     stats = personal_statistics(
         problems, algorithm_count=algorithm_count, knowledge_growth_events=growth_events
     )
 
+    average = stats.average_rating if stats.average_rating is not None else "n/a"
     lines = [
-        f"Average rating: {stats.average_rating if stats.average_rating is not None else 'n/a'}",
+        f"Average rating: {average}",
         f"Rating growth: {_format_signed(stats.rating_growth)}",
         f"Algorithms learned: {stats.algorithms_learned}",
         f"Weekly solves: {stats.weekly_solves}",
@@ -616,7 +640,9 @@ def _render_personal_statistics(
         f"Knowledge growth events recorded: {stats.knowledge_growth_events}",
     ]
     if stats.topic_distribution:
-        top = ", ".join(f"{name} ({count}×)" for name, count in stats.topic_distribution[:5])
+        top = ", ".join(
+            f"{name} ({count}×)" for name, count in stats.topic_distribution[:5]
+        )
         lines.append(f"Topic distribution: {top}")
 
     items_html = "".join(f"<li>{escape(line)}</li>" for line in lines)
@@ -659,10 +685,14 @@ def _render_dashboard(
 
     recently_solved = sorted(
         (e for e in problems if getattr(e.item, "solved", True)),
-        key=lambda e: getattr(e.item, "solved_at", e.item.created_at) or e.item.created_at,
+        key=lambda e: (
+            getattr(e.item, "solved_at", e.item.created_at) or e.item.created_at
+        ),
         reverse=True,
     )[:_DASHBOARD_LIST_LIMIT]
-    recently_solved_html = _linked_list([(e.item.title, e.rel_path) for e in recently_solved])
+    recently_solved_html = _linked_list(
+        [(e.item.title, e.rel_path) for e in recently_solved]
+    )
 
     # Upsolve: unsolved problems ordered by attempts, rating, recency
     unsolved = sorted(
@@ -670,7 +700,10 @@ def _render_dashboard(
         key=lambda e: (
             -getattr(e.item, "attempt_count", 0),
             -(e.item.rating or 0),
-            -(getattr(e.item, "first_attempted_at", e.item.created_at) or e.item.created_at).timestamp(),
+            -(
+                getattr(e.item, "first_attempted_at", e.item.created_at)
+                or e.item.created_at
+            ).timestamp(),
         ),
     )[:_DASHBOARD_LIST_LIMIT]
     upsolve_html = _linked_list([(e.item.title, e.rel_path) for e in unsolved])
@@ -684,19 +717,15 @@ def _render_dashboard(
     )
 
     most_used = sorted(
-        algorithms,
-        key=lambda e: _backlinks(graph, e.item.id, field_name="algorithms"),
+        (
+            (_backlinks(graph, e.item.id, field_name="algorithms"), e)
+            for e in algorithms
+        ),
+        key=lambda counted: counted[0],
         reverse=True,
     )[:_DASHBOARD_LIST_LIMIT]
     most_used_html = _linked_list(
-        [
-            (
-                f"{e.item.title} ({_backlinks(graph, e.item.id, field_name='algorithms')}×)",
-                e.rel_path,
-            )
-            for e in most_used
-            if _backlinks(graph, e.item.id, field_name="algorithms") > 0
-        ]
+        [(f"{e.item.title} ({times}×)", e.rel_path) for times, e in most_used if times]
     )
 
     review_queue_html = _render_review_queue(entries, evolution)
@@ -704,7 +733,8 @@ def _render_dashboard(
     mastery = _mastery_breakdown(entries, evolution)
     mastery_line = (
         ", ".join(
-            f"{count} {status}" for status, count in sorted(mastery.items(), key=lambda kv: -kv[1])
+            f"{count} {status}"
+            for status, count in sorted(mastery.items(), key=lambda kv: -kv[1])
         )
         or "Nothing to go by yet."
     )
@@ -727,7 +757,9 @@ def _render_dashboard(
 
     browse_html = _render_browse_by_kind(entries)
     personal_stats_html = _render_personal_statistics(
-        [e.item for e in problems if isinstance(e.item, Problem)], len(algorithms), evolution
+        [e.item for e in problems if isinstance(e.item, Problem)],
+        len(algorithms),
+        evolution,
     )
 
     return (
@@ -741,7 +773,8 @@ def _render_dashboard(
         "</head>\n"
         '<body class="site-body">\n'
         '<div class="site-shell">\n'
-        f'<aside class="site-sidebar" aria-label="Learning timeline">{timeline_html}</aside>\n'
+        '<aside class="site-sidebar" aria-label="Learning timeline">'
+        f"{timeline_html}</aside>\n"
         '<div class="site-main">\n'
         '<h1 class="site-dashboard-title">Notebook</h1>\n'
         f'<div class="site-stat-grid">{stats_html}</div>\n'
@@ -768,21 +801,24 @@ def _render_dashboard(
 # don't visually clash, without importing or depending on it.
 
 _SITE_CSS = """
-.site-body { margin: 0; background: #efe9da; font-family: 'Iowan Old Style', Georgia, serif; }
+.site-body { margin: 0; background: #efe9da;
+  font-family: 'Iowan Old Style', Georgia, serif; }
 .site-shell { display: flex; align-items: flex-start; min-height: 100vh; }
 .site-sidebar {
   width: 260px; flex-shrink: 0; box-sizing: border-box; padding: 1.5rem 1rem;
   background: #2b2620; color: #ece6d8; min-height: 100vh; position: sticky; top: 0;
   overflow-y: auto; font-size: 0.85rem;
 }
-.site-timeline-title { font-weight: bold; letter-spacing: 0.04em; text-transform: uppercase;
-  font-size: 0.75rem; color: #c65d2e; margin-bottom: 0.75rem; }
+.site-timeline-title { font-weight: bold; letter-spacing: 0.04em;
+  text-transform: uppercase; font-size: 0.75rem; color: #c65d2e;
+  margin-bottom: 0.75rem; }
 .site-timeline-month { margin-top: 0.9rem; font-weight: bold; color: #948b7a; }
-.site-timeline-event { display: block; padding: 0.15rem 0 0.15rem 0.6rem; color: #ece6d8;
-  text-decoration: none; border-left: 2px solid #4a443a; }
+.site-timeline-event { display: block; padding: 0.15rem 0 0.15rem 0.6rem;
+  color: #ece6d8; text-decoration: none; border-left: 2px solid #4a443a; }
 a.site-timeline-event:hover { border-left-color: #c65d2e; color: #e08a52; }
 .site-timeline-empty { color: #948b7a; }
-.site-main { flex: 1; min-width: 0; padding: 1.75rem 2.5rem 3rem; box-sizing: border-box; }
+.site-main { flex: 1; min-width: 0; padding: 1.75rem 2.5rem 3rem;
+  box-sizing: border-box; }
 .site-breadcrumbs { font-size: 0.85rem; color: #8a8172; margin-bottom: 1rem; }
 .site-breadcrumbs a { color: #8a8172; }
 .site-crumb-sep { margin: 0 0.4em; }
@@ -796,8 +832,8 @@ a.site-timeline-event:hover { border-left-color: #c65d2e; color: #e08a52; }
 a.lir-link { color: #c65d2e; text-decoration: none; border-bottom: 1px dotted #c65d2e; }
 a.lir-link:hover { border-bottom-style: solid; }
 .site-dashboard-title { font-size: 2rem; margin: 0 0 1rem; color: #2b2620; }
-.site-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 1rem; margin-bottom: 1.5rem; }
+.site-stat-grid { display: grid; gap: 1rem; margin-bottom: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .site-stat-card { background: #fff; border: 1px solid #e4ddc9; border-radius: 8px;
   padding: 1rem; text-align: center; }
 .site-stat-value { font-size: 1.8rem; font-weight: bold; color: #c65d2e; }

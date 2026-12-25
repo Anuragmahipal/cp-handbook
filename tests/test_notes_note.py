@@ -63,8 +63,8 @@ def test_one_broken_property_does_not_take_the_others_down(tmp_path: Path):
 @pytest.mark.parametrize(
     "typed, meant",
     [
-        ('title: "The "Quoted" Problem"', "The \"Quoted\" Problem"),
-        ('title: "The "Quoted" Problem"  # check', "The \"Quoted\" Problem"),
+        ('title: "The "Quoted" Problem"', 'The "Quoted" Problem'),
+        ('title: "The "Quoted" Problem"  # check', 'The "Quoted" Problem'),
         ("title: Sum: the Return", "Sum: the Return"),
         ("title: Sum: the Return  # check", "Sum: the Return"),
         ("title: *special", "*special"),

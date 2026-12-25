@@ -341,9 +341,7 @@ class _Reader:
                 )
         return _STRAY_MARKER.sub("", rest)
 
-    def _blocks(
-        self, lines: list[str]
-    ) -> Iterator[tuple[Section | None, list[str]]]:
+    def _blocks(self, lines: list[str]) -> Iterator[tuple[Section | None, list[str]]]:
         """``lines`` cut into sections, heading included, and whatever lies
         between them (``None``)."""
         index = 0

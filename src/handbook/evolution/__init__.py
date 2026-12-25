@@ -10,8 +10,8 @@ for the deterministic statistics built on top of it.
 from __future__ import annotations
 
 from handbook.evolution.engine import (
-    LearningEvolutionEngine,
     EvolutionReport,
+    LearningEvolutionEngine,
     mastery_for_count,
 )
 from handbook.evolution.events import (

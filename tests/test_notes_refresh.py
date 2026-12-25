@@ -258,7 +258,7 @@ def test_dates_and_submission_facts_are_not_typed_text():
         ("rating: null", "rating: null  # check"),
         ("rating: null", "rating: null\nmood: good"),
         ("---\n\n# 🧩", "# a comment\n---\n\n# 🧩"),
-        ("FROM \"Problems\"", "FROM \"Problems\" AND #redo"),
+        ('FROM "Problems"', 'FROM "Problems" AND #redo'),
     ],
 )
 def test_any_edit_at_all_counts_as_typed(old: str, new: str):

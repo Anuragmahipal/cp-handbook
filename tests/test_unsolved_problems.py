@@ -20,7 +20,9 @@ def test_unsolved_problem_created_with_solved_false(
     vault_root: Path, cf_submission_payload
 ):
     """A problem with only WA submissions must become an unsolved Problem."""
-    wa = cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000)
+    wa = cf_submission_payload(
+        id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+    )
     client = _client([wa])
 
     run_sync("someone", vault_root=vault_root, client=client)
@@ -100,7 +102,9 @@ def test_unsolved_problem_no_revision_note(
     vault_root: Path, cf_submission_payload
 ):
     """Unsolved problems should not generate revision notes."""
-    wa = cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000)
+    wa = cf_submission_payload(
+        id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+    )
     client = _client([wa])
 
     report = run_sync("someone", vault_root=vault_root, client=client)

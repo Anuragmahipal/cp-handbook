@@ -16,7 +16,11 @@ from handbook.learning.enums import ReviewStatus
 
 def test_learning_event_round_trips_through_json():
     event = LearningEvent(
-        id="abc", kind=EventKind.SOLVED, item_id="p1", when=datetime(2026, 1, 1), summary="Solved X"
+        id="abc",
+        kind=EventKind.SOLVED,
+        item_id="p1",
+        when=datetime(2026, 1, 1),
+        summary="Solved X",
     )
     data = event.model_dump(mode="json")
     reloaded = LearningEvent.model_validate(data)

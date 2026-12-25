@@ -16,10 +16,8 @@ import re
 from uuid import UUID, uuid5
 
 from handbook.models import Contest, Problem, Submission
-from handbook.models.enums import ContestType
-from handbook.sync.codeforces import CFContest
-from handbook.models.enums import Difficulty, Platform, ProblemSource
-from handbook.sync.codeforces import CFSubmission
+from handbook.models.enums import ContestType, Difficulty, Platform, ProblemSource
+from handbook.sync.codeforces import CFContest, CFSubmission
 
 _ID_NAMESPACE = UUID("0b9f3c52-7f0e-4c0b-9a57-3f1d2c6e8a41")
 """Distinct from every other package's namespace UUID, for the reason

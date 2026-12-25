@@ -156,9 +156,7 @@ def _runs_into_the_body(lines: list[str]) -> bool:
     list entry, a comment, or something indented under one of those?"""
     blank = next((i for i, line in enumerate(lines) if not line.strip()), len(lines))
     return any(
-        line.strip()
-        and line[0] not in " \t#-"
-        and _PROPERTY_NAME.match(line) is None
+        line.strip() and line[0] not in " \t#-" and _PROPERTY_NAME.match(line) is None
         for line in lines[blank:]
     )
 

@@ -83,7 +83,10 @@ def test_related_problems_and_algorithms_from_graph():
         related_algorithms=["Binary Search"],
     )
     problem = Problem(
-        title="Binary Search Problem", platform=Platform.CODEFORCES, contest="1", index="A"
+        title="Binary Search Problem",
+        platform=Platform.CODEFORCES,
+        contest="1",
+        index="A",
     )
     algo = Algorithm(title="Binary Search")
     graph = GraphBuilder([mistake, problem, algo]).build()

@@ -9,11 +9,15 @@ from handbook.graph import GraphBuilder
 from handbook.models import Algorithm, Platform, Problem, Relation
 
 
-def _problem(title: str, when: datetime, rating: int | None = None, **fields) -> Problem:
+def _problem(
+    title: str, when: datetime, rating: int | None = None, **fields
+) -> Problem:
     fields.setdefault("platform", Platform.CODEFORCES)
     fields.setdefault("contest", "100")
     fields.setdefault("index", "A")
-    return Problem(title=title, created_at=when, updated_at=when, rating=rating, **fields)
+    return Problem(
+        title=title, created_at=when, updated_at=when, rating=rating, **fields
+    )
 
 
 # -- algorithm_evolution_stats -------------------------------------------------
@@ -23,7 +27,11 @@ def test_total_solves_and_first_last_solve():
     base = datetime(2026, 1, 1)
     problems = [
         _problem("P0", base, algorithms=[Relation(target="Binary Search")]),
-        _problem("P1", base + timedelta(days=10), algorithms=[Relation(target="Binary Search")]),
+        _problem(
+            "P1",
+            base + timedelta(days=10),
+            algorithms=[Relation(target="Binary Search")],
+        ),
     ]
     algo = Algorithm(title="Binary Search")
     items = problems + [algo]
@@ -42,8 +50,12 @@ def test_rating_histogram_buckets_by_200_point_bands():
     problems = [
         _problem("P0", base, rating=850, algorithms=[Relation(target="Binary Search")]),
         _problem("P1", base, rating=950, algorithms=[Relation(target="Binary Search")]),
-        _problem("P2", base, rating=1250, algorithms=[Relation(target="Binary Search")]),
-        _problem("P3", base, rating=None, algorithms=[Relation(target="Binary Search")]),
+        _problem(
+            "P2", base, rating=1250, algorithms=[Relation(target="Binary Search")]
+        ),
+        _problem(
+            "P3", base, rating=None, algorithms=[Relation(target="Binary Search")]
+        ),
     ]
     algo = Algorithm(title="Binary Search")
     items = problems + [algo]
@@ -61,7 +73,11 @@ def test_rating_histogram_buckets_by_200_point_bands():
 def test_recent_activity_is_most_recent_first_capped_at_five():
     base = datetime(2026, 1, 1)
     problems = [
-        _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+        _problem(
+            f"P{i}",
+            base + timedelta(days=i),
+            algorithms=[Relation(target="Binary Search")],
+        )
         for i in range(8)
     ]
     algo = Algorithm(title="Binary Search")
@@ -79,8 +95,16 @@ def test_learning_velocity_counts_solves_within_14_days_of_the_latest():
     base = datetime(2026, 1, 1)
     problems = [
         _problem("Old", base, algorithms=[Relation(target="Binary Search")]),
-        _problem("Recent1", base + timedelta(days=20), algorithms=[Relation(target="Binary Search")]),
-        _problem("Recent2", base + timedelta(days=25), algorithms=[Relation(target="Binary Search")]),
+        _problem(
+            "Recent1",
+            base + timedelta(days=20),
+            algorithms=[Relation(target="Binary Search")],
+        ),
+        _problem(
+            "Recent2",
+            base + timedelta(days=25),
+            algorithms=[Relation(target="Binary Search")],
+        ),
     ]
     algo = Algorithm(title="Binary Search")
     items = problems + [algo]

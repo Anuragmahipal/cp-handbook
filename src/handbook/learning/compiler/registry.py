@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from handbook.learning.compiler.algorithm import AlgorithmCompiler
 from handbook.learning.compiler.base import Compiler
-from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.contest import ContestCompiler
+from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.exceptions import UnsupportedKnowledgeTypeError
 from handbook.learning.compiler.mistake import MistakeCompiler
 from handbook.learning.compiler.pattern import PatternCompiler
@@ -69,7 +69,9 @@ class CompilerRegistry:
             "default_registry() in handbook.learning.compiler.registry."
         )
 
-    def compile(self, item: KnowledgeItem, context: CompilationContext) -> CompilationResult:
+    def compile(
+        self, item: KnowledgeItem, context: CompilationContext
+    ) -> CompilationResult:
         """Convenience wrapper: ``compiler_for(item).compile(item, context)``."""
         return self.compiler_for(item).compile(item, context)
 

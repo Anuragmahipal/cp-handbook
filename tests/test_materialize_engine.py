@@ -30,7 +30,9 @@ def _created_by_kind(report, kind: str):
     return [m for m in report.created if m.item.KIND == kind]
 
 
-def _engine(vault_root: Path) -> tuple[MaterializationEngine, MaterializeState, Handbook]:
+def _engine(
+    vault_root: Path,
+) -> tuple[MaterializationEngine, MaterializeState, Handbook]:
     handbook = Handbook(root=vault_root)
     state = MaterializeState(vault_root)
     return MaterializationEngine(handbook, state), state, handbook
@@ -125,7 +127,9 @@ def test_materialized_items_carry_no_fabricated_prose(vault_root: Path):
     assert "1 referencing problem" in algorithm.notes
 
 
-def test_ambiguous_field_across_problems_produces_a_warning_not_a_crash(vault_root: Path):
+def test_ambiguous_field_across_problems_produces_a_warning_not_a_crash(
+    vault_root: Path,
+):
     p1 = _problem("A", algorithms=[Relation(target="Two Pointers")])
     p2 = _problem("B", patterns=[Relation(target="Two Pointers")])
     p3 = _problem("C", patterns=[Relation(target="Two Pointers")])
@@ -143,7 +147,9 @@ def test_ambiguous_field_across_problems_produces_a_warning_not_a_crash(vault_ro
 
 def test_hand_authored_note_is_never_overwritten(vault_root: Path):
     engine, state, handbook = _engine(vault_root)
-    handbook.store(Algorithm(title="Binary Search", intuition="my own hand-written notes"))
+    handbook.store(
+        Algorithm(title="Binary Search", intuition="my own hand-written notes")
+    )
     before = (vault_root / "Algorithms" / "binary-search.md").read_text()
 
     problem = _problem("Candies", algorithms=[Relation(target="Binary Search")])

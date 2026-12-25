@@ -17,7 +17,7 @@ directly instead of parsing prose.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import uuid4
 
@@ -151,8 +151,8 @@ class KnowledgeItem(BaseModel):
     note was generated with: a heading of their own, a remark at the end."""
 
     # -- timestamps -----------------------------------------------------
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @computed_field  # type: ignore[prop-decorator]
     @property

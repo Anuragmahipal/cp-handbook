@@ -73,11 +73,21 @@ class PatternCompiler(Compiler[Pattern]):
             )
             specs.append(("recognition-cues", "Recognition Cues", (cues_callout,)))
         else:
-            warnings.append("recognition_cues is empty; Recognition Cues section omitted.")
+            warnings.append(
+                "recognition_cues is empty; Recognition Cues section omitted."
+            )
 
         anchor = pick_anchor(
-            ("recognition-cues", cues_callout.id if cues_callout else None, _cue_prompt(item)),
-            ("intuition", intuition_block.id if intuition_block else None, _intuition_prompt(item)),
+            (
+                "recognition-cues",
+                cues_callout.id if cues_callout else None,
+                _cue_prompt(item),
+            ),
+            (
+                "intuition",
+                intuition_block.id if intuition_block else None,
+                _intuition_prompt(item),
+            ),
         )
         if anchor is None:
             warnings.append("no reviewable content found; no memory anchor generated.")
@@ -101,9 +111,15 @@ class PatternCompiler(Compiler[Pattern]):
             warnings.append("no related algorithms found in the graph.")
 
         example_problems = merge_pairs(
-            related_pairs(context, item, field_name="example_problems", direction="out"),
             related_pairs(
-                context, item, field_name="patterns", direction="in", other_kind="problem"
+                context, item, field_name="example_problems", direction="out"
+            ),
+            related_pairs(
+                context,
+                item,
+                field_name="patterns",
+                direction="in",
+                other_kind="problem",
             ),
         )
         example_problems_section = related_section(
@@ -115,7 +131,11 @@ class PatternCompiler(Compiler[Pattern]):
             warnings.append("no example problems found in the graph.")
 
         mistakes = related_pairs(
-            context, item, field_name="related_algorithms", direction="in", other_kind="mistake"
+            context,
+            item,
+            field_name="related_algorithms",
+            direction="in",
+            other_kind="mistake",
         )
         mistakes_section = related_section(item, "mistakes", "Mistakes", mistakes)
         if mistakes_section is not None:
