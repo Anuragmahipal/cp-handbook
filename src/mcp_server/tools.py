@@ -202,14 +202,16 @@ class HandbookTools:
         mistakes = [
             RecurringMistake(
                 *_ref(vault, item),
-                times=times_made(item, graph),
+                # Somebody wrote it down, so it happened, linked or not.
+                times=max(item.occurrences, times_made(item, graph)),
                 problems=[problem.title for problem in made_in(item, graph)],
                 cause=item.cause,
                 prevention=item.prevention,
             )
             for item in vault.items
-            if isinstance(item, Mistake) and times_made(item, graph) >= at_least
+            if isinstance(item, Mistake)
         ]
+        mistakes = [mistake for mistake in mistakes if mistake.times >= at_least]
         mistakes.sort(key=lambda mistake: (-mistake.times, mistake.title.lower()))
         return RecurringMistakes(mistakes)
 

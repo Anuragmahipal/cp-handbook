@@ -126,7 +126,7 @@ def review_queue(
 
 def made_in(mistake: Mistake, graph: KnowledgeGraph) -> list[Node]:
     """The problems a mistake was made in: every one it's linked to, from
-    either side, in order of title."""
+    either side, in a list or in a sentence. In order of title."""
     if graph.get(mistake.id) is None:
         return []
     problems = {
@@ -134,6 +134,7 @@ def made_in(mistake: Mistake, graph: KnowledgeGraph) -> list[Node]:
         for edge, node in graph.related(mistake.id)
         if edge.provenance == "field:mistakes"
         or (edge.source == mistake.id and edge.provenance == "field:related_problems")
+        or (node.kind == Problem.KIND and edge.provenance == "field:related_items")
     }
     return sorted(problems.values(), key=lambda node: (node.title.lower(), node.id))
 

@@ -11,6 +11,7 @@ from handbook.evolution import (
     EvolutionLog,
     LearningEvolutionEngine,
     algorithm_evolution_stats,
+    made_in,
     review_queue,
     review_status,
     times_made,
@@ -88,6 +89,24 @@ def test_a_mistake_counts_every_problem_it_is_linked_to_from_either_side():
     ]
 
     assert times_made(mistake, GraphBuilder(items).build()) == 3
+
+
+def test_a_mistake_counts_the_problems_it_is_linked_to_in_a_sentence_as_well():
+    """"Happened again in [[C]]", or in the problem's note: "fell for
+    [[Overflow]]". The vault loader turns either into a relation."""
+    mistake = Mistake(id="overflow", title="Overflow", related_items=["C", "Math"])
+    items = [
+        mistake,
+        Algorithm(title="Math", related_items=["overflow"]),
+        _problem("A", mistakes=["Overflow"], related_items=["overflow"]),
+        _problem("B", related_items=["overflow"]),
+        _problem("C"),
+        _problem("D"),
+    ]
+    graph = GraphBuilder(items).build()
+
+    assert [problem.title for problem in made_in(mistake, graph)] == ["A", "B", "C"]
+    assert times_made(mistake, graph) == 3
 
 
 def test_a_higher_number_in_the_note_itself_is_believed():

@@ -288,7 +288,8 @@ def test_mistakes_that_happened_once_only_when_asked(tools: HandbookTools, vault
         ("Off by one", 5),
         ("Forgot the empty case", 2),
     ]
-    (often, twice) = tools.recurring_mistakes(at_least=1).mistakes
+    (often, twice, once) = tools.recurring_mistakes(at_least=1).mistakes
+    assert (once.title, once.times, once.problems) == ("Overflow", 1, [])
     assert twice.problems == ["Hotelier", "Ordinary Numbers"]
     assert twice.cause == "Assumed there's at least one."
     assert twice.prevention == "Try n = 0 by hand."
