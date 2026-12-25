@@ -123,9 +123,11 @@ def run_sync(
 
     for submission in submissions:
         state.store_submission(build_submission(submission))
-    problems = ProblemNotes(handbook, state).sync(submissions)
     state.handle = handle
-    state.save()  # the notes are written, so what they were written from has to be
+    try:
+        problems = ProblemNotes(handbook, state).sync(submissions)
+    finally:
+        state.save()  # whatever happens: what the notes were just written from
 
     derived = _derive(vault_root, handbook, state, materialized)
     state.last_synced_at = datetime.now()
@@ -197,9 +199,11 @@ def run_rebuild(
     state, materialized = SyncState(vault_root), MaterializeState(vault_root)
     handbook = Handbook(root=vault_root)
 
-    problems = ProblemNotes(handbook, state).rebuild()
     state.handle = handle
-    state.save()
+    try:
+        problems = ProblemNotes(handbook, state).rebuild()
+    finally:
+        state.save()
 
     EvolutionLog.path_in(vault_root).unlink(missing_ok=True)
     derived = _derive(vault_root, handbook, state, materialized)

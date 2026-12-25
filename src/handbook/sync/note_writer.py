@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from handbook.exceptions import NoteError
+from handbook.exceptions import NoteError, StorageError
 from handbook.notes import read_note, refresh_note
 from handbook.sync.revision_note import RevisionNote
 from handbook.template_engine import render as render_jinja_template
@@ -73,7 +73,7 @@ def refresh_revision_note(vault_root: Path, note: RevisionNote) -> None:
     is.
     """
     paths = _paths(vault_root, note)
-    written_from = read_json(paths.json_path)
+    written_from = _written_from(paths)
     if not written_from or not paths.markdown_path.exists():
         return
     payload = note.model_dump(mode="json")
@@ -103,6 +103,16 @@ def _json_path(vault_root: Path, problem_id: str) -> Path:
     return vault_root / _JSON_SUBDIR / f"{file_name(problem_id)}.json"
 
 
+def _written_from(paths: WrittenNote) -> dict[str, Any]:
+    """What the note was last written from. Empty if nobody can tell: there's
+    no record of it, or it's damaged. All that depends on it is whether the
+    note can be updated, so that's no reason to stop."""
+    try:
+        return read_json(paths.json_path)
+    except StorageError:
+        return {}
+
+
 def _record(paths: WrittenNote, payload: dict[str, Any]) -> None:
     """Keep what the note was just written from."""
     text = json.dumps(payload, indent=2, ensure_ascii=False)
@@ -114,7 +124,7 @@ def _update(paths: WrittenNote, markdown: str, vault_root: Path) -> bool:
     JSON record there's no telling what in it was generated, and then the
     file simply stays as it is -- as it does if it's half-edited. Returns
     whether it's up to date now."""
-    written_from = read_json(paths.json_path)
+    written_from = _written_from(paths)
     if not written_from:
         return False
     previous = render_jinja_template(_TEMPLATE_NAME, **written_from)

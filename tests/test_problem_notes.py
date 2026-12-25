@@ -82,6 +82,21 @@ def test_they_reach_the_revision_note_too(
     assert revision_note.stat().st_mtime_ns == before
 
 
+def test_a_damaged_record_costs_a_revision_note_its_updates_and_nothing_else(
+    vault_root: Path, sync, cf_submission_payload
+):
+    sync([cf_submission_payload(id=1, rating=None)])
+    (record,) = (vault_root / ".handbook/sync/revision_notes").iterdir()
+    record.write_text("<<<<<<< HEAD\n")
+    revision_note = vault_root / "Revision Notes" / "sample-problem.md"
+    before = revision_note.read_text()
+
+    sync([cf_submission_payload(id=1, rating=1700)])
+
+    assert revision_note.read_text() == before
+    assert "rating: 1700" in _note(vault_root).read_text()
+
+
 @pytest.mark.parametrize("chosen_name", ["Greedy one.md", None])
 def test_a_revision_note_that_was_renamed_or_deleted_is_not_written_again(
     vault_root: Path, sync, cf_submission_payload, chosen_name: str | None
@@ -242,25 +257,35 @@ def test_solving_it_again_does_not_change_how_it_was_first_solved(
     assert "**Solved:** Nov 14, 2023" in revision_note.read_text()
 
 
+@pytest.mark.parametrize(
+    "where",
+    [
+        "handbook.sync.problems.ProblemNotes._clear_leftovers",
+        "handbook.sync.pipeline._derive",
+    ],
+)
 def test_a_sync_that_breaks_off_halfway_does_not_confuse_the_next_one(
-    vault_root: Path, sync, cf_submission_payload, monkeypatch
+    vault_root: Path, sync, cf_submission_payload, monkeypatch, where: str
 ):
-    """The notes are written by then, and what they were written from has to
-    be on record. Otherwise the new rating looks like one that was typed."""
+    """The note is written by then, and what it was written from has to be on
+    record. Otherwise the new rating looks like one that was typed."""
 
     def _break_off(*_):
         raise KeyboardInterrupt
 
     sync([cf_submission_payload(id=1, rating=None)])
     with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
-        patched.setattr("handbook.sync.pipeline._derive", _break_off)
+        patched.setattr(where, _break_off)
         sync([cf_submission_payload(id=1, rating=800)])
     assert "rating: 800" in _note(vault_root).read_text()
 
     sync([cf_submission_payload(id=1, rating=900)])
 
     text = _note(vault_root).read_text()
-    assert "rating: 900" in text and "800" not in text
+    assert re.findall(r"rating:.*|\*\*Rating:\*\* \S+", text) == [
+        "rating: 900",
+        "**Rating:** 900",
+    ]
 
 
 def test_a_sync_with_nothing_new_does_not_touch_a_single_note(
