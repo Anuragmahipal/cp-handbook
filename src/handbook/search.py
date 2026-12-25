@@ -20,11 +20,16 @@ from handbook.graph.index import GraphIndex
 from handbook.graph.node import Node
 from handbook.graph.search import SearchEngine
 from handbook.models import KnowledgeItem, Problem, Relation
-from handbook.notes.content import prose_in, section_title
+from handbook.notes.content import REVISION_NOTE_SECTIONS, prose_in, section_title
 from handbook.sync.vault import Vault
 from handbook.utils.wikilinks import without_wikilinks
 
 _SNIPPET_LENGTH = 100
+_IN_REVISION_NOTE = frozenset(
+    f"metadata.{section.text}" for section in REVISION_NOTE_SECTIONS if section.text
+)
+"""What :class:`~handbook.graph.search.SearchResult` calls the text that is
+in a problem's revision note."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +38,8 @@ class SearchHit:
 
     item: KnowledgeItem
     note: str
-    """Its note, relative to the vault. Blank if it was deleted."""
+    """The note to open, relative to the vault: the item's own, or the
+    revision note if that's where the match is. Blank if it was deleted."""
     where: str
     """What matched: "title", "alias", "tag", "similar title", or the name
     of the section in the note."""
@@ -71,6 +77,8 @@ def search(
         item = items[result.node.id]
         where, text = _match(item, result.matched_field)
         note = vault.notes.get(item.id)
+        if result.matched_field in _IN_REVISION_NOTE:
+            note = vault.revision_notes.get(item.id, note)
         hits.append(
             SearchHit(
                 item=item,

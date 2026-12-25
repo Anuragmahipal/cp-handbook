@@ -175,6 +175,20 @@ def test_search_finds_what_was_just_typed_without_a_sync(cli, type_into):
     assert "Approach: [sort] by width" in output
 
 
+def test_search_names_the_revision_note_if_that_is_where_it_says_so(
+    cli, type_into, vault_root: Path
+):
+    revision_note = "Revision Notes/sorting-books.md"
+    type_into(revision_note, "Describe the core idea in 1-2 lines.", "Monotone.")
+
+    assert f"problem · {revision_note}\n  Core Idea: Monotone." in cli(
+        "search", "monotone"
+    )
+
+    (vault_root / revision_note).unlink()
+    assert "Nothing found" in cli("search", "monotone")
+
+
 def test_search_shows_a_long_line_whole(cli, vault_root: Path):
     name = "A name so long that it would not fit on one line of a terminal " * 2
     (vault_root / "Algorithms" / f"{name.strip()}.md").write_text("mine\n")

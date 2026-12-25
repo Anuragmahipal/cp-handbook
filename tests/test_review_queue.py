@@ -92,8 +92,8 @@ def test_a_mistake_counts_every_problem_it_is_linked_to_from_either_side():
 
 
 def test_a_mistake_counts_the_problems_it_is_linked_to_in_a_sentence_as_well():
-    """"Happened again in [[C]]", or in the problem's note: "fell for
-    [[Overflow]]". The vault loader turns either into a relation."""
+    """The mistake's note says "happened again in [[C]]", or the problem's
+    "fell for [[Overflow]]". The vault loader turns either into a relation."""
     mistake = Mistake(id="overflow", title="Overflow", related_items=["C", "Math"])
     items = [
         mistake,
