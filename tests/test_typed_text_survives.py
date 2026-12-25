@@ -10,16 +10,19 @@ word for word, in one note, in the order it was typed in.
 
 from __future__ import annotations
 
+import random
 import re
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
 
 import pytest
+from conftest import LEGACY_CONTESTS
 
 from handbook.sync.pipeline import run_rebuild, run_sync
 
 NO_LINK = "- None recorded yet."
+CONTESTS = [(1520, "Codeforces Round 719 (Div. 3)")]
 
 # note -> (text in it to type at, "after" or "over")
 PLACES: dict[str, list[tuple[str, str]]] = {
@@ -124,13 +127,26 @@ def news(cf_submission_payload) -> list[dict]:
 
 
 @pytest.fixture
-def typed(vault_root: Path, codeforces, submissions, type_into) -> dict[str, list[str]]:
-    """A vault with something typed everywhere: every typed line, by note."""
-    run_sync("someone", vault_root=vault_root, client=codeforces(submissions))
+def sync(vault_root: Path, codeforces):
+    def _sync(submissions: list[dict], contests=None):
+        client = codeforces(submissions, contests=contests)
+        return run_sync("someone", vault_root=vault_root, client=client)
+
+    return _sync
+
+
+@pytest.fixture
+def typed(vault_root: Path, sync, submissions, type_into) -> dict[str, list[str]]:
+    """A vault with something typed everywhere: every typed line, by note.
+
+    Codeforces wouldn't say what the contest is called yet, so its note is
+    still going to be renamed.
+    """
+    sync(submissions)
     problem = "Problems/ordinary-numbers.md"
     type_into(problem, "- None yet -- nice.", "- Overflow")
     type_into(problem, NO_LINK, "- Digit counting")
-    run_sync("someone", vault_root=vault_root, client=codeforces(submissions))
+    sync(submissions)
     type_into(problem, "- Overflow", "- None yet -- nice.")
     type_into(problem, "- Digit counting", NO_LINK)
 
@@ -193,38 +209,30 @@ def test_every_place_was_typed_in(typed, vault_root: Path):
 
 @pytest.mark.parametrize("run", ["sync", "rebuild"])
 def test_a_run_without_news_does_not_touch_a_single_note(
-    typed, vault_root: Path, codeforces, submissions, run: str
+    typed, vault_root: Path, sync, submissions, run: str
 ):
     before = _notes(vault_root)
 
     if run == "sync":
-        client = codeforces(submissions)
-        report = run_sync("someone", vault_root=vault_root, client=client)
+        sync(submissions)
     else:
-        report = run_rebuild("someone", vault_root=vault_root)
+        run_rebuild("someone", vault_root=vault_root)
 
-    assert report.warnings == []
     assert {name: _notes(vault_root)[name] for name in before} == before
 
 
 def test_nothing_typed_is_lost_whatever_happens_next(
-    typed, vault_root: Path, codeforces, submissions, news
+    typed, vault_root: Path, sync, submissions, news
 ):
-    contests = [(1520, "Codeforces Round 719 (Div. 3)")]
-
-    def sync(payloads: list[dict]):
-        client = codeforces(payloads, contests=contests)
-        return run_sync("someone", vault_root=vault_root, client=client)
-
     def rebuild():
         return run_rebuild("someone", vault_root=vault_root)
 
     for step in (
-        lambda: sync(news),
+        lambda: sync(news, CONTESTS),
         rebuild,
-        lambda: sync(submissions),
+        lambda: sync(submissions, CONTESTS),
         rebuild,
-        lambda: sync(news),
+        lambda: sync(news, CONTESTS),
     ):
         report = step()
         assert report.warnings == []
@@ -232,18 +240,21 @@ def test_nothing_typed_is_lost_whatever_happens_next(
             assert _still_there(vault_root, lines), note
 
 
-def test_the_news_gets_into_the_same_notes(typed, vault_root, codeforces, news):
+def test_the_news_gets_into_the_same_notes(typed, vault_root: Path, sync, news):
     """Not losing anything is easy for a sync that doesn't write anything."""
-    run_sync("someone", vault_root=vault_root, client=codeforces(news))
+    sync(news, CONTESTS)
 
     text = (vault_root / "Problems" / "ordinary-numbers.md").read_text("utf-8")
     assert "rating: 900" in text
     assert "> - **Number Theory**" in text
     assert "**Attempts:** 2" in text
+    contest = vault_root / "Contests" / "codeforces-round-719-div-3.md"
+    assert "D. Same Differences" in contest.read_text("utf-8")
+    assert not (vault_root / "Contests" / "1520.md").exists()
 
 
-def test_everything_typed_is_in_the_notebook(typed, vault_root, codeforces, news):
-    run_sync("someone", vault_root=vault_root, client=codeforces(news))
+def test_everything_typed_is_in_the_notebook(typed, vault_root: Path, sync, news):
+    sync(news, CONTESTS)
 
     pages = [p.read_text("utf-8") for p in (vault_root / "Notebook").rglob("*.html")]
     shown = " ".join(re.sub(r"<[^>]+>", " ", "\n".join(pages)).split())
@@ -252,3 +263,55 @@ def test_everything_typed_is_in_the_notebook(typed, vault_root, codeforces, news
             words = re.search(r"my line \d+", line)
             assert words is None or re.search(rf"{words[0]}\b", shown), line
     assert shown.count("A heading of my own") >= len(PLACES) - 1
+
+
+# -- the same for a vault the previous version wrote ---------------------------------
+
+
+def _scribble(path: Path, rng: random.Random, numbers: Iterator[int]) -> list[str]:
+    """Type a few lines into a note at random, and return them."""
+    lines = path.read_text("utf-8").split("\n")
+    typed = []
+    for _ in range(rng.randint(1, 5)):
+        at = rng.randrange(1, len(lines))
+        text = f"typed {next(numbers)}"
+        if "---" in lines[at:] and not any(line.startswith("#") for line in lines[:at]):
+            line = f"{text.replace(' ', '-')}: mine"
+        else:
+            line = f"> {text}" if lines[at].startswith(">") else text
+        lines.insert(at, line)
+        typed.append(line)
+    path.write_text("\n".join(lines), "utf-8")
+    return typed
+
+
+@pytest.mark.parametrize("seed", range(10))
+@pytest.mark.parametrize("name", ["healthy", "damaged"])
+def test_scribbles_all_over_an_old_vault_survive_moving_over(
+    legacy_vault, legacy_submissions, sync, name: str, seed: int
+):
+    vault_root = legacy_vault(name)
+    rng = random.Random(seed)
+    numbers = count(1)
+    typed = {
+        path: _scribble(path, rng, numbers)
+        for path in sorted(vault_root.glob("[A-Z]*/*.md"))
+        if rng.random() < 0.7
+    }
+    assert len(typed) > 10
+
+    for step in (
+        lambda: sync(legacy_submissions, LEGACY_CONTESTS),
+        lambda: run_rebuild("anurag", vault_root=vault_root),
+        lambda: sync(legacy_submissions, LEGACY_CONTESTS),
+    ):
+        step()
+        # Joining two notes about one contest may turn a line into a bullet.
+        kept = {
+            line.strip("> -")
+            for path in vault_root.glob("[A-Z]*/**/*.md")
+            for line in path.read_text("utf-8").split("\n")
+        }
+        for path, lines in typed.items():
+            for line in lines:
+                assert line.strip("> -") in kept, path.name

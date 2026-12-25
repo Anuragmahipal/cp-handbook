@@ -24,7 +24,7 @@ the same code either way (:func:`_derive`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import chain
 from pathlib import Path
@@ -32,7 +32,7 @@ from tempfile import TemporaryDirectory
 
 from handbook.core.folders import knowledge_folders
 from handbook.evolution import EvolutionLog, EvolutionReport, LearningEvolutionEngine
-from handbook.exceptions import DuplicateItemError, HandbookError
+from handbook.exceptions import HandbookError
 from handbook.graph import DuplicateReport, GraphBuilder, KnowledgeGraph
 from handbook.handbook import Handbook
 from handbook.materialize import (
@@ -43,8 +43,9 @@ from handbook.materialize import (
 from handbook.models import Problem
 from handbook.models.base import KnowledgeItem
 from handbook.notes import read_notes
-from handbook.sync.codeforces import CFSubmission, CodeforcesClient
-from handbook.sync.mapping import build_contest_item, build_submission
+from handbook.sync.codeforces import CodeforcesClient
+from handbook.sync.contests import ContestNotes, learn_contests
+from handbook.sync.mapping import build_submission
 from handbook.sync.notebook import CompiledNotebookPage, compile_notebook_pages
 from handbook.sync.notebook_site import NotebookSiteReport, build_notebook_site
 from handbook.sync.problems import ProblemNotes, SyncedProblem
@@ -98,8 +99,8 @@ def run_sync(
     All submissions -- accepted or not -- are stored in the sync state
     as historical records. Accepted submissions trigger Problem note
     creation. Unsolved problems (submissions but no AC) also become
-    Problem items with ``solved=False``. Contest metadata is fetched
-    from ``contest.list`` and stored as ``Contest`` items.
+    Problem items with ``solved=False``. What a contest is called comes
+    from ``contest.list``, which is asked once per contest.
 
     An existing note is only ever refreshed in place, never written over:
     see :mod:`handbook.sync.problems`.
@@ -111,7 +112,9 @@ def run_sync(
     new_accepted = [
         s for s in submissions if s.accepted and not state.has_imported(s.id)
     ]
-    _store_contests(handbook, client, submissions)
+    unnamed = learn_contests(
+        state, client, {s.contest_id for s in submissions if s.contest_id is not None}
+    )
 
     for submission in submissions:
         if not state.has_imported(submission.id):
@@ -140,29 +143,8 @@ def run_sync(
         evolution=derived.evolution,
         updated=problems.updated,
         repaired=problems.repaired,
-        warnings=_each_once(problems.warnings, derived.warnings),
+        warnings=_each_once(unnamed, problems.warnings, derived.warnings),
     )
-
-
-def _store_contests(
-    handbook: Handbook, client: CodeforcesClient, submissions: list[CFSubmission]
-) -> None:
-    """Store a note for every contest the submissions mention, if
-    ``contest.list`` can be reached. Best effort: without it the sync goes
-    on, just without contest names."""
-    contest_ids = {s.contest_id for s in submissions if s.contest_id is not None}
-    if not contest_ids:
-        return
-    try:
-        contests = client.fetch_contests(gym=True)
-    except Exception:
-        return
-    for contest in contests:
-        if contest.id in contest_ids:
-            try:
-                handbook.store(build_contest_item(contest))
-            except DuplicateItemError:
-                pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,8 +236,12 @@ def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
 
     engine = MaterializationEngine(handbook, materialize_state)
     materialization = engine.materialize(vault.problems, known=vault.items)
-    materialize_state.save()
     if materialization.created:
+        vault = read_vault(vault_root, state, materialize_state)
+    contests = ContestNotes(handbook, state, materialize_state, vault)
+    contest_changes = contests.bring_up_to_date()
+    materialize_state.save()
+    if contest_changes.updated:
         vault = read_vault(vault_root, state, materialize_state)
 
     published = _publish(vault_root, vault.items)
@@ -264,9 +250,19 @@ def _derive(vault_root: Path, handbook: Handbook, state: SyncState) -> _Derived:
         notebook_pages=published.notebook_pages,
         notebook_site=published.notebook_site,
         evolution=published.evolution,
-        materialization=materialization,
-        warnings=vault.warnings,
+        materialization=_under_their_names(materialization, vault.items),
+        warnings=_each_once(contest_changes.warnings, vault.warnings),
     )
+
+
+def _under_their_names(
+    report: MaterializationReport, items: list[KnowledgeItem]
+) -> MaterializationReport:
+    """``report`` with every new item as it is by now: a contest is created
+    under its number, and gets its name right after."""
+    by_id = {item.id: item for item in items}
+    created = [replace(m, item=by_id.get(m.item.id, m.item)) for m in report.created]
+    return replace(report, created=created)
 
 
 def _each_once(*warnings: list[str]) -> list[str]:

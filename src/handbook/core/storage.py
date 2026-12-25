@@ -232,6 +232,11 @@ class StorageEngine:
         self._index.upsert(item.id, relative_path, item.created_at)
         return new_path
 
+    def overwrite(self, path: Path, content: str) -> None:
+        """Replace the note at ``path``, which stays whose it is. As with
+        :meth:`rewrite`, ``content`` must hold everything typed into it."""
+        atomic_write(path, content)
+
     def set_aside(self, path: Path) -> Path:
         """Take a note out of the vault without deleting it: the file moves
         to ``.handbook/removed/``, under the same folder and name."""

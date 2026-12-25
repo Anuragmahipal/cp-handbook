@@ -12,6 +12,7 @@ was attempted, a human-readable name for a tag -- is derived here.
 
 from __future__ import annotations
 
+import re
 from uuid import UUID, uuid5
 
 from handbook.models import Contest, Problem, Submission
@@ -248,20 +249,28 @@ def build_problem_item(
 
 
 def build_contest_item(cf_contest: CFContest) -> Contest:
-    """Build a ``Contest`` KnowledgeItem from a Codeforces contest.
-
-    Maps ``CFContest.type`` to :class:`ContestType` where possible,
-    falling back to :attr:`ContestType.OTHER` for unrecognized values.
-    """
-    contest_type = _contest_type_from_cf(cf_contest.type)
+    """Build a ``Contest`` KnowledgeItem from a Codeforces contest."""
     return Contest(
         title=cf_contest.name,
         platform=Platform.CODEFORCES,
-        contest_type=contest_type,
+        contest_type=_contest_type(cf_contest),
         start_time=cf_contest.start_time,
-        duration_minutes=cf_contest.duration_minutes,
+        duration_minutes=cf_contest.duration_minutes or None,
         url=cf_contest.url,
     )
+
+
+def _contest_type(cf_contest: CFContest) -> ContestType:
+    """What kind of contest it was, going by its name where that says so.
+
+    ``CFContest.type`` only gives the scoring rules. Educational and Div. 3
+    rounds are scored by ICPC rules, and rated all the same.
+    """
+    if "educational" in cf_contest.name.lower():
+        return ContestType.EDUCATIONAL
+    if re.search(r"\bDiv\. ?\d", cf_contest.name):
+        return ContestType.RATED
+    return _contest_type_from_cf(cf_contest.type)
 
 
 def _contest_type_from_cf(cf_type: str) -> ContestType:

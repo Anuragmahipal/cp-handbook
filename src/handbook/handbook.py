@@ -168,6 +168,13 @@ class Handbook:
             stored, note.encode(content), path=path, new_path=new_path
         )
 
+    def append(self, note: Note, text: str) -> Note:
+        """Add ``text`` at the end of an existing note. Returns the note as
+        it is then."""
+        content = f"{note.text.rstrip()}\n\n{text.strip()}\n"
+        self._storage.overwrite(note.path, note.encode(content))
+        return read_note(note.path, self.root)
+
     def typed_into(self, note: Note, item: KnowledgeItem) -> list[str]:
         """Every line of ``note`` that a person typed or changed, given that
         it was generated from ``item``. Empty if there's nothing."""

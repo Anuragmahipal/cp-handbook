@@ -173,7 +173,9 @@ class MaterializationEngine:
     def __init__(self, handbook: Handbook, state: MaterializeState) -> None:
         self._handbook = handbook
         self._state = state
-        self._answered: set[str] = set()
+        self._topics: set[str] = set()
+        """What the notes about an algorithm, pattern or mistake answer to."""
+        self._contests: set[str] = set()
 
     def materialize(
         self, problems: Sequence[Problem], *, known: Iterable[KnowledgeItem] = ()
@@ -184,12 +186,10 @@ class MaterializationEngine:
         hand included. A reference that one of them answers to, by its
         title or an alias, needs no note of its own.
         """
-        self._answered = {
-            note_slug(name)
-            for item in known
-            if type(item) in _FIELD_KIND.values()
-            for name in (item.title, *item.aliases)
-        }
+        for item in known:
+            answered = self._contests if isinstance(item, Contest) else self._topics
+            if isinstance(item, (Contest, *_FIELD_KIND.values())):
+                answered.update(note_slug(n) for n in (item.title, *item.aliases))
         created: list[MaterializedItem] = []
         already_known: list[MaterializedItem] = []
         skipped: list[str] = []
@@ -256,7 +256,7 @@ class MaterializationEngine:
                     )
                 )
                 continue
-            if slug in self._answered:
+            if slug in self._topics:
                 continue
 
             if ambiguous:
@@ -337,7 +337,9 @@ class MaterializationEngine:
                 ],
                 notes=_provenance_note(len(info["problem_ids"])),
             )
-            if self._store(item, warnings):
+            if slug in self._contests:
+                self._state.remember(slug, item)  # its note is somebody's own
+            elif self._store(item, warnings):
                 self._state.remember(slug, item)
                 created.append(
                     MaterializedItem(

@@ -11,6 +11,7 @@ against a canned response with zero real network access -- see
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -41,19 +42,32 @@ Transport = Callable[[str], bytes]
 """A function from a fully-built request URL to the raw response body.
 
 The seam this client is built around: production code never sees
-anything but :func:`_default_transport`, while tests supply a fake that
+anything but :class:`_WebTransport`, while tests supply a fake that
 returns canned JSON bytes for a given URL -- no real network access,
 and no need to monkeypatch ``urllib`` globally.
 """
 
+_SECONDS_BETWEEN_REQUESTS = 2.0
+"""What https://codeforces.com/apiHelp asks for. Anything faster is
+answered with "Call limit exceeded"."""
 
-def _default_transport(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310
-            return response.read()
-    except OSError as exc:
-        raise CodeforcesTransportError(f"Request to {url} failed: {exc}") from exc
+
+class _WebTransport:
+    """A plain HTTP GET, no sooner than Codeforces allows the next one."""
+
+    def __init__(self) -> None:
+        self._next_at = 0.0
+
+    def __call__(self, url: str) -> bytes:
+        time.sleep(max(0.0, self._next_at - time.monotonic()))
+        request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310
+                return response.read()
+        except OSError as exc:
+            raise CodeforcesTransportError(f"Request to {url} failed: {exc}") from exc
+        finally:
+            self._next_at = time.monotonic() + _SECONDS_BETWEEN_REQUESTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +184,7 @@ class CodeforcesClient:
     def __init__(
         self, *, transport: Transport | None = None, base_url: str = _BASE_URL
     ) -> None:
-        self._transport = transport or _default_transport
+        self._transport = transport or _WebTransport()
         self._base_url = base_url
 
     def fetch_submissions(
@@ -202,7 +216,8 @@ class CodeforcesClient:
         """All contests from Codeforces ``contest.list`` API.
 
         Returns contests in reverse chronological order (newest first).
-        Set ``gym=True`` to include gym contests.
+        With ``gym=True`` those are the gym contests, and *only* those --
+        see https://codeforces.com/apiHelp/methods#contest.list.
 
         Raises:
             CodeforcesAPIError: if the API reports failure.

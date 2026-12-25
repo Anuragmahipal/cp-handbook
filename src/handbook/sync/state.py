@@ -1,6 +1,6 @@
 """Sync state: what's already been imported into a specific vault.
 
-Tracks three things, all scoped to one vault:
+Tracks four things, all scoped to one vault:
 
 1. Which Codeforces submission ids have already been imported, so
    ``cp-handbook sync`` is safe to run repeatedly without ever creating
@@ -14,6 +14,7 @@ Tracks three things, all scoped to one vault:
 3. Every ``Submission`` record (accepted or not) -- the raw historical
    data from which all derived facts (attempt counts, solve times,
    streaks) are computed.
+4. What Codeforces said about each contest, so it's asked only once.
 
 Persisted as plain JSON at ``<vault_root>/.handbook/sync/state.json``,
 the same "small JSON file, atomic write" convention
@@ -28,7 +29,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from handbook.models import KnowledgeItem, Problem, Submission
+from handbook.models import Contest, KnowledgeItem, Problem, Submission
 from handbook.utils.filesystem import atomic_write
 
 _STATE_RELATIVE_PATH = Path(".handbook") / "sync" / "state.json"
@@ -44,6 +45,7 @@ class SyncState:
         self._imported_submission_ids: set[int] = set()
         self._items_by_problem_key: dict[str, dict] = {}
         self._submissions_by_id: dict[int, dict] = {}
+        self._contests: dict[str, dict | None] = {}
         self._load()
 
     def _load(self) -> None:
@@ -61,6 +63,7 @@ class SyncState:
         self._submissions_by_id = {
             int(k): v for k, v in raw.get("submissions", {}).items()
         }
+        self._contests = raw.get("contests", {})
 
     def save(self) -> None:
         payload = {
@@ -72,6 +75,7 @@ class SyncState:
             "imported_submission_ids": sorted(self._imported_submission_ids),
             "items": self._items_by_problem_key,
             "submissions": self._submissions_by_id,
+            "contests": self._contests,
         }
         atomic_write(self._path, json.dumps(payload, indent=2, ensure_ascii=False))
 
@@ -157,6 +161,21 @@ class SyncState:
                 # Best-effort: skip corrupted entries rather than crash
                 continue
         return result
+
+    # -- contests ---------------------------------------------------------
+    def remember_contest(self, contest_id: str, contest: Contest | None) -> None:
+        """Keep what Codeforces said about a contest -- ``None`` if it
+        doesn't list it, which is worth knowing too."""
+        self._contests[contest_id] = contest and contest.model_dump(mode="json")
+
+    def knows_contest(self, contest_id: str) -> bool:
+        """Has Codeforces been asked about this contest?"""
+        return contest_id in self._contests
+
+    def contest(self, contest_id: str) -> Contest | None:
+        """What Codeforces said about a contest, if it said anything."""
+        raw = self._contests.get(contest_id)
+        return Contest.model_validate(raw) if raw is not None else None
 
     def recount_imported(self) -> None:
         """Make the set of imported submission ids match the submissions

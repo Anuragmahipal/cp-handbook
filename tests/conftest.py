@@ -98,12 +98,12 @@ def codeforces():
     ``codeforces(submissions, contests=[(1520, "Codeforces Round 719")])``
     serves ``user.status`` newest first, and ``contest.list`` the way
     https://codeforces.com/apiHelp/methods#contest.list describes it:
-    ``gym=true`` returns gym contests *only*. Every requested URL is
-    appended to ``client.requests``.
+    ``gym=true`` returns gym contests *only*. With ``contests=None`` it
+    refuses to. Every requested URL is appended to ``client.requests``.
     """
 
     def _build(
-        submissions: list[dict], contests: list[tuple[int, str]] = ()
+        submissions: list[dict], contests: list[tuple[int, str]] | None = ()
     ) -> CodeforcesClient:
         requests: list[str] = []
 
@@ -116,6 +116,9 @@ def codeforces():
                     submissions, key=lambda s: -s["creationTimeSeconds"]
                 )
                 return _ok(newest_first[:count])
+            if contests is None:
+                failed = {"status": "FAILED", "comment": "Call limit exceeded"}
+                return json.dumps(failed).encode()
             gym = parse_qs(request.query).get("gym") == ["true"]
             return _ok(
                 [

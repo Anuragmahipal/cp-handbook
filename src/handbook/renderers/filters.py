@@ -1,7 +1,7 @@
 """Reusable rendering helpers shared by every Markdown template.
 
-These are plain, dependency-free string functions -- no model or storage
-imports -- registered as Jinja filters in :mod:`handbook.template_engine`.
+These are plain string functions -- no model or storage imports --
+registered as Jinja filters in :mod:`handbook.template_engine`.
 Keeping them here (rather than inline in template code) is what makes
 them genuinely reusable: every template calls the *same* function for
 the same job, so a callout, a relationship diagram, or a status emoji
@@ -19,6 +19,8 @@ from datetime import datetime
 from functools import cache
 
 import yaml
+
+from handbook.utils.wikilinks import without_wikilinks
 
 # -- YAML properties -----------------------------------------------------------
 
@@ -95,8 +97,10 @@ def editable_block(value: str, marker: str, placeholder: str) -> str:
 
 
 def mermaid_escape(text: str) -> str:
-    """Escape characters that would break a quoted Mermaid node label."""
-    return text.replace('"', "&quot;").replace("\n", " ").strip()
+    """Escape characters that would break a quoted Mermaid node label, and
+    show a link or bold text as the words it consists of."""
+    words = re.sub(r"^\*\*(.+)\*\*$", r"\1", without_wikilinks(text))
+    return words.replace('"', "&quot;").replace("\n", " ").strip()
 
 
 # -- Small value-to-display transforms -----------------------------------------
