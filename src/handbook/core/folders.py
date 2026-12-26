@@ -47,3 +47,8 @@ def resolve_folder(item: KnowledgeItem) -> str:
         f"No folder mapping registered for type {type(item).__name__!r}. "
         "Register it in handbook.core.folders._FOLDER_MAP."
     )
+
+
+def knowledge_folders() -> dict[str, type[KnowledgeItem]]:
+    """Every vault folder that holds notes, and which type they are."""
+    return {folder: klass for klass, folder in _FOLDER_MAP.items()}

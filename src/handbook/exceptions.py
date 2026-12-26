@@ -32,3 +32,18 @@ class DuplicateItemError(StorageError):
 
 class RenderError(HandbookError):
     """Raised when a renderer cannot produce output for a given item."""
+
+
+class NoteError(HandbookError):
+    """Raised when a Markdown note from the vault can't be read back.
+
+    The message completes the sentence "this file ..." -- it is always
+    shown next to the file's name, never on its own.
+    """
+
+
+class GitError(HandbookError):
+    """Raised when the vault couldn't be committed (see :mod:`handbook.git`).
+
+    The message says why, in words that fit behind "not committed: ".
+    """

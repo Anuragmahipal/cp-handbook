@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+
+from conftest import LEGACY_CONTESTS
 
 from handbook.materialize.state import MaterializeState
 from handbook.sync.codeforces import CodeforcesClient
@@ -279,12 +282,24 @@ def test_all_submissions_stored_in_state_including_non_ac(
 ):
     """Every submission -- WA, TLE, AC -- must be stored as a historical record."""
     submissions = [
-        cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000),
-        cf_submission_payload(id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100),
-        cf_submission_payload(id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200),
-        cf_submission_payload(id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300),
-        cf_submission_payload(id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400),
-        cf_submission_payload(id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500),
+        cf_submission_payload(
+            id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+        ),
+        cf_submission_payload(
+            id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100
+        ),
+        cf_submission_payload(
+            id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200
+        ),
+        cf_submission_payload(
+            id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300
+        ),
+        cf_submission_payload(
+            id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400
+        ),
+        cf_submission_payload(
+            id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500
+        ),
         cf_submission_payload(id=7, verdict="SKIPPED", creation_time=1_700_000_600),
         cf_submission_payload(id=8, verdict="OK", creation_time=1_700_000_700),
     ]
@@ -307,7 +322,9 @@ def test_submission_history_reconstructs_on_reload(
     vault_root: Path, cf_submission_payload
 ):
     """After save + reload, the submission history for a problem must be intact."""
-    wa = cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000)
+    wa = cf_submission_payload(
+        id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+    )
     ac = cf_submission_payload(id=2, verdict="OK", creation_time=1_700_000_200)
     client = _client([wa, ac])
 
@@ -321,3 +338,25 @@ def test_submission_history_reconstructs_on_reload(
     assert problem.attempt_count == 2
     assert problem.is_solved is True
     assert problem.verdict_sequence == ["WRONG_ANSWER", "OK"]
+
+
+def test_the_same_account_gives_the_same_vault_every_time(
+    tmp_path: Path, codeforces, legacy_submissions
+):
+    """Ids included, and in every file -- only the time of day differs."""
+
+    def _synced_into(vault_root: Path) -> dict[str, str]:
+        client = codeforces(legacy_submissions, LEGACY_CONTESTS)
+        run_sync("someone", vault_root=vault_root, client=client)
+        return {
+            path.relative_to(vault_root).as_posix(): re.sub(
+                r"\d{4}-\d\d-\d\dT[\d:.]+Z?", "<time>", path.read_text("utf-8")
+            )
+            for path in vault_root.rglob("*")
+            if path.is_file()
+        }
+
+    first, second = _synced_into(tmp_path / "one"), _synced_into(tmp_path / "two")
+
+    assert first.keys() == second.keys()
+    assert [name for name in first if first[name] != second[name]] == []

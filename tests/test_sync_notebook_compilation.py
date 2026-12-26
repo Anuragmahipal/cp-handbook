@@ -36,7 +36,9 @@ def test_sync_compiles_a_notebook_page_for_the_imported_problem(
     assert len(report.notebook_pages) == 1
     page = report.notebook_pages[0]
     assert page.kind == "problem"
-    assert page.html_path == vault_root / "Notebook" / "Problems" / "sample-problem.html"
+    assert (
+        page.html_path == vault_root / "Notebook" / "Problems" / "sample-problem.html"
+    )
     assert page.html_path.exists()
 
     html = page.html_path.read_text(encoding="utf-8")
@@ -89,8 +91,12 @@ def test_multiple_synced_problems_each_get_their_own_notebook_page(
 ):
     client = _client(
         [
-            cf_submission_payload(id=1, contest_id=1868, index="A", name="First Problem"),
-            cf_submission_payload(id=2, contest_id=1868, index="B", name="Second Problem"),
+            cf_submission_payload(
+                id=1, contest_id=1868, index="A", name="First Problem"
+            ),
+            cf_submission_payload(
+                id=2, contest_id=1868, index="B", name="Second Problem"
+            ),
         ]
     )
     report = run_sync("someone", vault_root=vault_root, client=client)
@@ -110,13 +116,17 @@ def test_notebook_pages_carry_compiler_warnings_for_sparse_content(
     client = _client([cf_submission_payload(id=1)])
     report = run_sync("someone", vault_root=vault_root, client=client)
 
-    assert report.notebook_pages[0].warnings  # something is always incomplete at import time
+    assert report.notebook_pages[
+        0
+    ].warnings  # something is always incomplete at import time
 
 
 # -- CLI-level ---------------------------------------------------------------
 
 
-def test_cli_sync_reports_compiled_notebook_pages(tmp_path: Path, cf_submission_payload):
+def test_cli_sync_reports_compiled_notebook_pages(
+    tmp_path: Path, cf_submission_payload
+):
     config_path = tmp_path / "settings.toml"
     vault_path = tmp_path / "vault"
     main(

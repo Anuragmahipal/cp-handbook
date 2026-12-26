@@ -35,7 +35,14 @@ from pathlib import Path
 from handbook.graph import GraphBuilder
 from handbook.learning.compiler import KnowledgeCompiler
 from handbook.learning.serialization import load_page
-from handbook.models import Algorithm, Mistake, Pattern, Platform, Problem, ProblemSource
+from handbook.models import (
+    Algorithm,
+    Mistake,
+    Pattern,
+    Platform,
+    Problem,
+    ProblemSource,
+)
 from handbook.renderers.notebook import NotebookRenderer
 
 _EXAMPLES_DIR = Path(__file__).parent.parent / "examples"

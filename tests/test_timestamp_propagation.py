@@ -6,7 +6,7 @@ Every timestamp in the system must originate from Codeforces API data
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from handbook.models import Problem, Submission
@@ -25,8 +25,8 @@ def _client(payloads: list[dict]):
 
 def test_problem_created_at_equals_first_attempted_at():
     """created_at must be the first submission time, not sync time."""
-    from handbook.sync.mapping import build_submission
     from handbook.sync.codeforces import CFProblem, CFSubmission
+    from handbook.sync.mapping import build_submission
 
     problem = CFProblem(
         contest_id=1, problemset_name=None, index="A",
@@ -34,7 +34,7 @@ def test_problem_created_at_equals_first_attempted_at():
     )
     cf_sub = CFSubmission(
         id=1, contest_id=1,
-        creation_time=datetime(2024, 1, 15, 10, 30, tzinfo=timezone.utc),
+        creation_time=datetime(2024, 1, 15, 10, 30, tzinfo=UTC),
         creation_time_seconds=1_705_314_600,
         relative_time_seconds=600,
         problem=problem, verdict="OK", participant_type="CONTESTANT",
@@ -45,14 +45,14 @@ def test_problem_created_at_equals_first_attempted_at():
     from handbook.sync.mapping import build_problem_item
     p = build_problem_item(cf_sub, submission_history=[build_submission(cf_sub)])
 
-    assert p.created_at == datetime(2024, 1, 15, 10, 30, tzinfo=timezone.utc)
+    assert p.created_at == datetime(2024, 1, 15, 10, 30, tzinfo=UTC)
     assert p.first_attempted_at == p.created_at
 
 
 def test_problem_updated_at_equals_solved_at():
     """updated_at must be the AC submission time, not sync time."""
-    from handbook.sync.mapping import build_submission, build_problem_item
     from handbook.sync.codeforces import CFProblem, CFSubmission
+    from handbook.sync.mapping import build_problem_item, build_submission
 
     problem = CFProblem(
         contest_id=1, problemset_name=None, index="A",
@@ -60,7 +60,7 @@ def test_problem_updated_at_equals_solved_at():
     )
     wa = CFSubmission(
         id=1, contest_id=1,
-        creation_time=datetime(2024, 1, 15, 10, 0, tzinfo=timezone.utc),
+        creation_time=datetime(2024, 1, 15, 10, 0, tzinfo=UTC),
         creation_time_seconds=1_705_312_800,
         relative_time_seconds=300,
         problem=problem, verdict="WRONG_ANSWER", participant_type="CONTESTANT",
@@ -69,7 +69,7 @@ def test_problem_updated_at_equals_solved_at():
     )
     ac = CFSubmission(
         id=2, contest_id=1,
-        creation_time=datetime(2024, 1, 15, 10, 30, tzinfo=timezone.utc),
+        creation_time=datetime(2024, 1, 15, 10, 30, tzinfo=UTC),
         creation_time_seconds=1_705_314_600,
         relative_time_seconds=600,
         problem=problem, verdict="OK", participant_type="CONTESTANT",
@@ -80,14 +80,14 @@ def test_problem_updated_at_equals_solved_at():
     history = [build_submission(wa), build_submission(ac)]
     p = build_problem_item(ac, submission_history=history)
 
-    assert p.solved_at == datetime(2024, 1, 15, 10, 30, tzinfo=timezone.utc)
+    assert p.solved_at == datetime(2024, 1, 15, 10, 30, tzinfo=UTC)
     assert p.updated_at == p.solved_at
 
 
 def test_unsolved_problem_updated_at_equals_last_submission():
     """For unsolved problems, updated_at = last submission time."""
-    from handbook.sync.mapping import build_submission, build_problem_item
     from handbook.sync.codeforces import CFProblem, CFSubmission
+    from handbook.sync.mapping import build_problem_item, build_submission
 
     problem = CFProblem(
         contest_id=1, problemset_name=None, index="A",
@@ -95,7 +95,7 @@ def test_unsolved_problem_updated_at_equals_last_submission():
     )
     wa1 = CFSubmission(
         id=1, contest_id=1,
-        creation_time=datetime(2024, 1, 15, 10, 0, tzinfo=timezone.utc),
+        creation_time=datetime(2024, 1, 15, 10, 0, tzinfo=UTC),
         creation_time_seconds=1_705_312_800,
         relative_time_seconds=300,
         problem=problem, verdict="WRONG_ANSWER", participant_type="CONTESTANT",
@@ -104,7 +104,7 @@ def test_unsolved_problem_updated_at_equals_last_submission():
     )
     wa2 = CFSubmission(
         id=2, contest_id=1,
-        creation_time=datetime(2024, 1, 15, 10, 45, tzinfo=timezone.utc),
+        creation_time=datetime(2024, 1, 15, 10, 45, tzinfo=UTC),
         creation_time_seconds=1_705_315_500,
         relative_time_seconds=900,
         problem=problem, verdict="WRONG_ANSWER", participant_type="CONTESTANT",
@@ -117,10 +117,12 @@ def test_unsolved_problem_updated_at_equals_last_submission():
 
     assert p.is_solved is False
     assert p.solved_at is None
-    assert p.updated_at == datetime(2024, 1, 15, 10, 45, tzinfo=timezone.utc)
+    assert p.updated_at == datetime(2024, 1, 15, 10, 45, tzinfo=UTC)
 
 
-def test_duplicate_sync_preserves_historical_timestamps(vault_root: Path, cf_submission_payload):
+def test_duplicate_sync_preserves_historical_timestamps(
+    vault_root: Path, cf_submission_payload
+):
     """Running sync twice must not change Problem timestamps."""
     payload = cf_submission_payload(
         id=1, creation_time=1_705_314_600, verdict="OK"
@@ -154,9 +156,9 @@ def test_stats_use_solved_at_not_created_at():
     # Create problems with different created_at vs solved_at
     p1 = Problem(
         title="P1", platform=Platform.CODEFORCES, contest="1", index="A",
-        created_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
-        updated_at=datetime(2024, 1, 10, tzinfo=timezone.utc),
-        solved_at=datetime(2024, 1, 10, tzinfo=timezone.utc),
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        updated_at=datetime(2024, 1, 10, tzinfo=UTC),
+        solved_at=datetime(2024, 1, 10, tzinfo=UTC),
         solved=True,
         submissions=[Submission(
             id=1, problem_key="1A", contest_id=1,
@@ -167,9 +169,9 @@ def test_stats_use_solved_at_not_created_at():
     )
     p2 = Problem(
         title="P2", platform=Platform.CODEFORCES, contest="1", index="B",
-        created_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
-        updated_at=datetime(2024, 1, 5, tzinfo=timezone.utc),
-        solved_at=datetime(2024, 1, 5, tzinfo=timezone.utc),
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        updated_at=datetime(2024, 1, 5, tzinfo=UTC),
+        solved_at=datetime(2024, 1, 5, tzinfo=UTC),
         solved=True,
         submissions=[Submission(
             id=2, problem_key="1B", contest_id=1,
@@ -198,7 +200,7 @@ def test_streaks_computed_from_solve_dates():
             solved=True,
             submissions=[Submission(
                 id=i, problem_key=f"1{i}", contest_id=1,
-                creation_time_seconds=int(datetime(2024, 1, d, tzinfo=timezone.utc).timestamp()),
+                creation_time_seconds=int(datetime(2024, 1, d, tzinfo=UTC).timestamp()),
                 verdict="OK", programming_language="C++", time_consumed_ms=10,
                 memory_consumed_bytes=100, passed_test_count=10,
             )],

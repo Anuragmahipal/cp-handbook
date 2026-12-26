@@ -12,7 +12,7 @@
 {% macro relation_list(relations, empty_text) -%}
 {% if relations %}
 {% for rel in relations %}
-- **{{ rel.target }}**{{ (" — " ~ rel.note) if rel.note else "" }}
+- {{ rel.label or ("**" ~ rel.target ~ "**") }}{{ (" — " ~ rel.note) if rel.note else "" }}
 {% endfor %}
 {% else %}
 - {{ empty_text }}
@@ -25,10 +25,10 @@
 graph LR
   center["{{ center | mermaid_escape }}"]
 {% for rel in incoming %}
-  in{{ loop.index }}["{{ rel.target | mermaid_escape }}"] -->|{{ rel.type }}| center
+  in{{ loop.index }}["{{ (rel.label or rel.target) | mermaid_escape }}"] -->|{{ rel.type }}| center
 {% endfor %}
 {% for rel in outgoing %}
-  center -->|{{ rel.type }}| out{{ loop.index }}["{{ rel.target | mermaid_escape }}"]
+  center -->|{{ rel.type }}| out{{ loop.index }}["{{ (rel.label or rel.target) | mermaid_escape }}"]
 {% endfor %}
 ```
 {% else %}

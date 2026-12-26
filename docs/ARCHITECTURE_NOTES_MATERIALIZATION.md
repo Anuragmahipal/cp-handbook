@@ -1,5 +1,13 @@
 # Architecture Notes: Knowledge Materialization
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: there is a vault loader (`handbook.sync.vault`), so
+> what's filled into a materialized note counts, and a note somebody wrote
+> themselves is simply used, without a warning. The engine still writes each
+> note once and never again. But a contest's note isn't a snapshot any
+> longer: `handbook.sync.contests` gives it its real name, and adds every
+> problem that's tried later.
+
 ## Where this sits
 
 `handbook.materialize` sits between `SyncState.known_items()` (a

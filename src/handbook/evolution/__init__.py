@@ -10,8 +10,8 @@ for the deterministic statistics built on top of it.
 from __future__ import annotations
 
 from handbook.evolution.engine import (
-    LearningEvolutionEngine,
     EvolutionReport,
+    LearningEvolutionEngine,
     mastery_for_count,
 )
 from handbook.evolution.events import (
@@ -26,7 +26,11 @@ from handbook.evolution.stats import (
     AlgorithmEvolutionStats,
     PersonalStatistics,
     algorithm_evolution_stats,
+    made_in,
     personal_statistics,
+    review_queue,
+    review_status,
+    times_made,
 )
 
 __all__ = [
@@ -42,5 +46,9 @@ __all__ = [
     "AlgorithmEvolutionStats",
     "PersonalStatistics",
     "algorithm_evolution_stats",
+    "made_in",
     "personal_statistics",
+    "review_queue",
+    "review_status",
+    "times_made",
 ]

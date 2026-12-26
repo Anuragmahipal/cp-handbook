@@ -13,16 +13,14 @@ dispatches ``Renderer``-agnostic storage across every knowledge type.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import ClassVar, Generic, TypeVar
+from typing import ClassVar
 
 from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.result import CompilationResult
 from handbook.models.base import KnowledgeItem
 
-ItemT = TypeVar("ItemT", bound=KnowledgeItem)
 
-
-class Compiler(ABC, Generic[ItemT]):
+class Compiler[ItemT: KnowledgeItem](ABC):
     """Base class for every ``KnowledgeItem`` subtype's compiler.
 
     A concrete subclass sets :attr:`item_type` to the exact

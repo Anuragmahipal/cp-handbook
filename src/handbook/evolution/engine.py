@@ -34,10 +34,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID, uuid5
 
-from handbook.evolution.events import EventKind, KnowledgeGrowth, LearningEvent, MasteryChange
+from handbook.evolution.events import (
+    EventKind,
+    KnowledgeGrowth,
+    LearningEvent,
+    MasteryChange,
+)
 from handbook.evolution.log import EvolutionLog
+from handbook.evolution.stats import backlink_problems, times_made
 from handbook.graph import KnowledgeGraph
 from handbook.learning.enums import ReviewStatus
+from handbook.models import Mistake
 from handbook.models.base import KnowledgeItem
 
 _ID_NAMESPACE = UUID("d3a9c1b2-4e7f-4a2c-9d1b-6f8e2c3a5b7d")
@@ -88,6 +95,25 @@ def mastery_for_count(count: int) -> ReviewStatus:
     return status
 
 
+def _review_status(
+    item: KnowledgeItem,
+    graph: KnowledgeGraph,
+    field_name: str,
+    items_by_id: dict[str, KnowledgeItem],
+) -> ReviewStatus:
+    """Where ``item`` stands, going by the problems linked to it.
+
+    A topic is mastered by solving problems with it, not by trying to. And
+    making a mistake once more is no progress at all, so a mistake never
+    gets any further than being due.
+    """
+    if isinstance(item, Mistake):
+        status = mastery_for_count(times_made(item, graph))
+        return ReviewStatus.DUE if status is ReviewStatus.MASTERED else status
+    problems = backlink_problems(graph, item.id, field_name, items_by_id)
+    return mastery_for_count(sum(problem.is_solved for problem in problems))
+
+
 def _solved_event_id(problem_id: str, creation_time_seconds: int) -> str:
     """Deterministic id from problem id AND the submission timestamp.
 
@@ -99,12 +125,21 @@ def _solved_event_id(problem_id: str, creation_time_seconds: int) -> str:
     return str(uuid5(_ID_NAMESPACE, f"solved:{problem_id}:{creation_time_seconds}"))
 
 
+def _attempted_event_id(problem_id: str, creation_time_seconds: int) -> str:
+    """Not the id of a solve, because the two can be the same submission,
+    before and after its verdict came in."""
+    return str(uuid5(_ID_NAMESPACE, f"attempted:{problem_id}:{creation_time_seconds}"))
+
+
 def _growth_event_id(item_id: str, new_total: int) -> str:
     return str(uuid5(_ID_NAMESPACE, f"growth:{item_id}:{new_total}"))
 
 
-def _mastery_event_id(item_id: str, status: ReviewStatus) -> str:
-    return str(uuid5(_ID_NAMESPACE, f"mastery:{item_id}:{status.value}"))
+def _mastery_event_id(item_id: str, status: ReviewStatus, changes: int = 0) -> str:
+    """``changes`` tells apart the times an item got to the same status: how
+    many changes of it had been recorded before."""
+    again = f":{changes}" if changes else ""
+    return str(uuid5(_ID_NAMESPACE, f"mastery:{item_id}:{status.value}{again}"))
 
 
 def _backlink_count(graph: KnowledgeGraph, item_id: str, field_name: str) -> int:
@@ -112,11 +147,15 @@ def _backlink_count(graph: KnowledgeGraph, item_id: str, field_name: str) -> int
         return 0
     provenance = f"field:{field_name}"
     return sum(
-        1 for edge, _node in graph.related(item_id, direction="in") if edge.provenance == provenance
+        1
+        for edge, _node in graph.related(item_id, direction="in")
+        if edge.provenance == provenance
     )
 
 
-def _latest_backlink_time(graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict):
+def _latest_backlink_time(
+    graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict
+):
     if graph.get(item_id) is None:
         return None
     provenance = f"field:{field_name}"
@@ -146,7 +185,9 @@ class EvolutionReport:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.learning_events or self.knowledge_growth or self.mastery_changes)
+        return not (
+            self.learning_events or self.knowledge_growth or self.mastery_changes
+        )
 
 
 class LearningEvolutionEngine:
@@ -190,7 +231,9 @@ class LearningEvolutionEngine:
             mastery_changes=mastery_changes,
         )
 
-    def _record_problem_events(self, items: Sequence[KnowledgeItem]) -> list[LearningEvent]:
+    def _record_problem_events(
+        self, items: Sequence[KnowledgeItem]
+    ) -> list[LearningEvent]:
         recorded: list[LearningEvent] = []
         for item in items:
             if item.kind != "problem":
@@ -198,6 +241,8 @@ class LearningEvolutionEngine:
 
             # Use historical timestamps from the Problem, not sync time
             solved = getattr(item, "solved", True)
+            if solved is None:
+                continue  # written down by hand, and it doesn't say
             kind = EventKind.SOLVED if solved else EventKind.ATTEMPTED
             verb = "Solved" if solved else "Attempted"
 
@@ -205,15 +250,24 @@ class LearningEvolutionEngine:
             if solved and hasattr(item, "solved_at") and item.solved_at is not None:
                 when = item.solved_at
                 creation_time_seconds = int(when.timestamp())
-            elif hasattr(item, "first_attempted_at") and item.first_attempted_at is not None:
+            elif (
+                hasattr(item, "first_attempted_at")
+                and item.first_attempted_at is not None
+            ):
                 when = item.first_attempted_at
                 creation_time_seconds = int(when.timestamp())
             else:
                 when = item.created_at
                 creation_time_seconds = int(when.timestamp())
 
+            event_id = _solved_event_id(item.id, creation_time_seconds)
+            if not solved:
+                if self._log.has(event_id):
+                    continue  # what an earlier version called it, or a solve lost since
+                event_id = _attempted_event_id(item.id, creation_time_seconds)
+
             event = LearningEvent(
-                id=_solved_event_id(item.id, creation_time_seconds),
+                id=event_id,
                 kind=kind,
                 item_id=item.id,
                 when=when,
@@ -258,15 +312,20 @@ class LearningEvolutionEngine:
                 if self._log.append(event):
                     growth_recorded.append(event)
 
-            new_status = mastery_for_count(current_total)
+            new_status = _review_status(item, graph, field_name, items_by_id)
             previous_status = self._log.latest_mastery_for(item.id)
             if new_status != previous_status:
+                event_id = _mastery_event_id(item.id, new_status)
+                if self._log.has(event_id):  # it has been there before
+                    changes = len(self._log.mastery_changes_for(item.id))
+                    event_id = _mastery_event_id(item.id, new_status, changes)
                 event = MasteryChange(
-                    id=_mastery_event_id(item.id, new_status),
+                    id=event_id,
                     item_id=item.id,
                     when=fallback_when,
                     summary=(
-                        f"{item.title}: mastery {previous_status.value} → {new_status.value}"
+                        f"{item.title}: mastery {previous_status.value} → "
+                        f"{new_status.value}"
                     ),
                     previous_status=previous_status,
                     new_status=new_status,

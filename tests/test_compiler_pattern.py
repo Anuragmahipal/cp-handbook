@@ -46,7 +46,9 @@ def test_memory_anchor_prefers_recognition_cues_over_intuition():
     result = KnowledgeCompiler(graph).compile(pattern)
 
     cues_section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Recognition Cues"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Recognition Cues"
     )
     intuition_section = next(
         s for s in result.page.sections if s.heading.as_plain_text() == "Intuition"
@@ -62,7 +64,9 @@ def test_related_algorithms_and_example_problems_from_graph():
         example_problems=["Pair Sum"],
     )
     sorting = Algorithm(title="Sorting")
-    pair_sum = Problem(title="Pair Sum", platform=Platform.CODEFORCES, contest="1", index="A")
+    pair_sum = Problem(
+        title="Pair Sum", platform=Platform.CODEFORCES, contest="1", index="A"
+    )
     graph = GraphBuilder([pattern, sorting, pair_sum]).build()
     result = KnowledgeCompiler(graph).compile(pattern)
 
@@ -72,11 +76,16 @@ def test_related_algorithms_and_example_problems_from_graph():
 
 def test_mistakes_backlink_resolves_by_title_regardless_of_source_kind():
     pattern = Pattern(title="Two Pointers")
-    mistake = Mistake(title="Moved both pointers at once", related_algorithms=["Two Pointers"])
+    mistake = Mistake(
+        title="Moved both pointers at once", related_algorithms=["Two Pointers"]
+    )
     graph = GraphBuilder([pattern, mistake]).build()
     result = KnowledgeCompiler(graph).compile(pattern)
 
     mistakes_section = next(
         s for s in result.page.sections if s.heading.as_plain_text() == "Mistakes"
     )
-    assert "Moved both pointers at once" in mistakes_section.blocks[0].content.as_plain_text()
+    assert (
+        "Moved both pointers at once"
+        in mistakes_section.blocks[0].content.as_plain_text()
+    )

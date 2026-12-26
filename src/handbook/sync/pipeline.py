@@ -12,44 +12,48 @@ This module's only job is orchestration and deduplication:
     Submission (Codeforces)
         -> Problem object          (handbook.sync.mapping)
         -> Knowledge object        (models.Problem, a KnowledgeItem)
-        -> Store                   (Handbook.store)
+        -> Store or refresh        (handbook.sync.problems)
         -> Graph update            (GraphBuilder, over every known Problem)
         -> Revision note           (handbook.sync.revision_note / note_writer)
+
+A sync and a ``--rebuild-history`` differ only in where the problems come
+from: Codeforces, or what the vault has already saved. Everything derived
+from them -- graph, materialized notes, learning history, notebook -- is
+the same code either way (:func:`_derive`).
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from handbook.core.folders import knowledge_folders
 from handbook.evolution import EvolutionLog, EvolutionReport, LearningEvolutionEngine
-from handbook.exceptions import DuplicateItemError
+from handbook.exceptions import HandbookError
 from handbook.graph import DuplicateReport, GraphBuilder, KnowledgeGraph
 from handbook.handbook import Handbook
-from handbook.materialize import MaterializationEngine, MaterializationReport, MaterializeState
-from handbook.models import Contest, Problem, Submission
-from handbook.sync.codeforces import CFSubmission, CodeforcesClient
-from handbook.sync.mapping import build_contest_item, build_problem_item, build_submission
+from handbook.materialize import (
+    MaterializationEngine,
+    MaterializationReport,
+    MaterializeState,
+)
+from handbook.models import Problem
+from handbook.models.base import KnowledgeItem
+from handbook.notes import read_notes
+from handbook.sync.codeforces import CodeforcesClient
+from handbook.sync.contests import ContestNotes, learn_contests
+from handbook.sync.mapping import build_submission
 from handbook.sync.notebook import CompiledNotebookPage, compile_notebook_pages
 from handbook.sync.notebook_site import NotebookSiteReport, build_notebook_site
-from handbook.sync.note_writer import WrittenNote, write_revision_note
-from handbook.sync.revision_note import RevisionNote, generate_revision_note
+from handbook.sync.problems import ProblemNotes, SyncedProblem
 from handbook.sync.state import SyncState
+from handbook.sync.vault import load_vault, read_vault
 from handbook.utils.filesystem import atomic_write
 
 _GRAPH_EXPORT_RELATIVE_PATH = Path(".handbook") / "graph.json"
-
-
-@dataclass(frozen=True, slots=True)
-class SyncedProblem:
-    """One newly-imported problem: everything the CLI needs to report on it."""
-
-    item: Problem
-    vault_path: Path
-    note: RevisionNote
-    note_paths: WrittenNote
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +73,14 @@ class SyncReport:
     materialization: MaterializationReport | None = None
     notebook_site: NotebookSiteReport | None = None
     evolution: EvolutionReport | None = None
+    attempted: list[Problem] = field(default_factory=list)
+    """Problems tried for the first time, and not solved yet."""
+    updated: list[Problem] = field(default_factory=list)
+    """Problems whose note was brought up to date with Codeforces."""
+    repaired: list[Problem] = field(default_factory=list)
+    """Problems that got back what an earlier rebuild had removed."""
+    warnings: list[str] = field(default_factory=list)
+    """What a person should look at, each naming the file it's about."""
 
 
 def run_sync(
@@ -80,130 +92,44 @@ def run_sync(
 ) -> SyncReport:
     """Run one full sync of ``handle``'s submissions into ``vault_root``.
 
-    Safe to call repeatedly: a submission id already recorded in this
-    vault's :class:`~handbook.sync.state.SyncState` is never
-    reprocessed, and a Codeforces problem that already has a Problem
-    note in this vault never gets a second one, even if the handle
-    solved it again (e.g. resubmitted in another language).
+    Safe to call repeatedly: a Codeforces problem that already has a
+    Problem note in this vault never gets a second one, even if the
+    handle solved it again (e.g. resubmitted in another language), and a
+    sync that brings nothing new changes no note.
 
     All submissions -- accepted or not -- are stored in the sync state
-    as historical records. Accepted submissions trigger Problem note
-    creation. Unsolved problems (submissions but no AC) also become
-    Problem items with ``solved=False``. Contest metadata is fetched
-    from ``contest.list`` and stored as ``Contest`` items.
+    as historical records. One that's known already is stored again: it
+    may have been waiting for its verdict last time, or have lost it since,
+    to the system tests or to a hack. Accepted submissions trigger Problem
+    note creation. Unsolved problems (submissions but no AC) also become
+    Problem items with ``solved=False``. What a contest is called comes
+    from ``contest.list``, which is asked once per contest.
+
+    An existing note is only ever refreshed in place, never written over:
+    see :mod:`handbook.sync.problems`.
     """
-    state = SyncState(vault_root)
+    # All of what was saved is read first: if any of it is damaged, that has
+    # to come out before anything is changed.
+    state, materialized = SyncState(vault_root), MaterializeState(vault_root)
     handbook = Handbook(root=vault_root)
 
     submissions = client.fetch_submissions(handle, count=count)
-
-    # Fetch contest metadata for all contests referenced in submissions
-    contest_ids = {
-        s.contest_id for s in submissions
-        if s.contest_id is not None
-    }
-    contests_by_id: dict[int, Contest] = {}
-    if contest_ids:
-        try:
-            all_contests = client.fetch_contests(gym=True)
-            for cf_contest in all_contests:
-                if cf_contest.id in contest_ids:
-                    contest = build_contest_item(cf_contest)
-                    contests_by_id[cf_contest.id] = contest
-                    # Store contest in handbook (idempotent)
-                    try:
-                        handbook.store(contest)
-                    except DuplicateItemError:
-                        pass
-        except Exception:
-            # Best-effort: if contest.list fails, continue without contests
-            pass
-
-    # Group ALL submissions by problem key, chronologically
-    by_problem_key: dict[str, list[CFSubmission]] = defaultdict(list)
-    for submission in submissions:
-        by_problem_key[submission.problem.problem_key].append(submission)
-    for key in by_problem_key:
-        by_problem_key[key].sort(key=lambda s: s.creation_time)
-
-    # Identify newly-accepted submissions BEFORE we store anything
-    accepted = [s for s in submissions if s.accepted]
-    new_accepted = sorted(
-        (s for s in accepted if not state.has_imported(s.id)),
-        key=lambda s: s.creation_time,
+    new_accepted = [
+        s for s in submissions if s.accepted and not state.has_accepted(s.id)
+    ]
+    unnamed = learn_contests(
+        state, client, {s.contest_id for s in submissions if s.contest_id is not None}
     )
 
-    # Store every new submission in state (accepted or not)
     for submission in submissions:
-        if not state.has_imported(submission.id):
-            sub = build_submission(submission)
-            state.store_submission(sub)
-
-    imported: list[SyncedProblem] = []
-
-    # Process accepted submissions -> Problem notes
-    for submission in new_accepted:
-        problem_key = submission.problem.problem_key
-
-        if state.has_problem(problem_key):
-            continue
-
-        all_cf_subs = by_problem_key[problem_key]
-        submission_history = [build_submission(s) for s in all_cf_subs]
-
-        item = build_problem_item(submission, submission_history=submission_history)
-        vault_path, item = _store_with_title_collision_handling(
-            handbook, item, problem_key
-        )
-
-        note = generate_revision_note(item, submission, submission_history)
-        note_paths = write_revision_note(vault_root, note)
-
-        state.remember_problem(problem_key, item)
-        imported.append(
-            SyncedProblem(
-                item=item, vault_path=vault_path, note=note, note_paths=note_paths
-            )
-        )
-
-    # Process unsolved problems (submissions exist but no AC)
-    for problem_key, cf_subs in by_problem_key.items():
-        if state.has_problem(problem_key):
-            continue
-        if any(s.accepted for s in cf_subs):
-            continue  # Already handled above
-
-        # Build an unsolved Problem item
-        submission_history = [build_submission(s) for s in cf_subs]
-        # Use the latest submission as the "trigger" for building
-        latest_sub = max(cf_subs, key=lambda s: s.creation_time_seconds)
-        item = build_problem_item(latest_sub, submission_history=submission_history)
-        vault_path, item = _store_with_title_collision_handling(
-            handbook, item, problem_key
-        )
-
-        # No revision note for unsolved problems (no AC to learn from)
-        state.remember_problem(problem_key, item)
-
-    graph = GraphBuilder(state.known_items()).build()
-    _export_graph(vault_root, graph)
-    notebook_pages = compile_notebook_pages(vault_root, state.known_items(), graph)
-
-    materialize_state = MaterializeState(vault_root)
-    materialization = MaterializationEngine(handbook, materialize_state).materialize(
-        state.known_items()
-    )
-    materialize_state.save()
-
-    site_items = list(state.known_items()) + materialization.all_items
-    site_graph = GraphBuilder(site_items).build()
-
-    evolution_log = EvolutionLog(vault_root)
-    evolution = LearningEvolutionEngine(evolution_log).evolve(site_items, site_graph)
-
-    notebook_site = build_notebook_site(vault_root, site_items, site_graph, evolution=evolution_log)
-
+        state.store_submission(build_submission(submission))
     state.handle = handle
+    try:
+        problems = ProblemNotes(handbook, state).sync(submissions)
+    finally:
+        state.save()  # whatever happens: what the notes were just written from
+
+    derived = _derive(vault_root, handbook, state, materialized)
     state.last_synced_at = datetime.now()
     state.save()
 
@@ -211,16 +137,20 @@ def run_sync(
         handle=handle,
         fetched_submissions=len(submissions),
         newly_accepted=len(new_accepted),
-        imported=imported,
-        already_known=len(new_accepted) - len(imported),
+        imported=problems.imported,
+        already_known=max(len(new_accepted) - len(problems.imported), 0),
         total_known_problems=state.problem_count(),
-        graph_node_count=len(graph),
-        graph_edge_count=len(graph.edges()),
-        duplicate_report=graph.duplicate_detector().find_duplicates(),
-        notebook_pages=notebook_pages,
-        materialization=materialization,
-        notebook_site=notebook_site,
-        evolution=evolution,
+        graph_node_count=len(derived.graph),
+        graph_edge_count=len(derived.graph.edges()),
+        duplicate_report=derived.graph.duplicate_detector().find_duplicates(),
+        notebook_pages=derived.notebook_pages,
+        materialization=derived.materialization,
+        notebook_site=derived.notebook_site,
+        evolution=derived.evolution,
+        attempted=problems.attempted,
+        updated=problems.updated,
+        repaired=problems.repaired,
+        warnings=_each_once(unnamed, problems.warnings, derived.warnings),
     )
 
 
@@ -236,7 +166,12 @@ class RebuildReport:
     graph_node_count: int
     graph_edge_count: int
     deterministic: bool
-    """True if a second rebuild produced identical output."""
+    """True if deriving everything a second time, from what the rebuild
+    left on disk, produced the same bytes."""
+    repaired: list[Problem] = field(default_factory=list)
+    restored: list[Problem] = field(default_factory=list)
+    """Problems whose note was missing and was written again."""
+    warnings: list[str] = field(default_factory=list)
 
 
 def run_rebuild(
@@ -245,224 +180,187 @@ def run_rebuild(
     vault_root: Path,
     client: CodeforcesClient | None = None,
 ) -> RebuildReport:
-    """Rebuild all derived state from stored submission history.
+    """Rebuild everything derived from what the vault has saved.
 
     This operation:
-    1. Clears derived state (Problem items, graph, evolution log)
-    2. Replays all stored submissions chronologically
-    3. Rebuilds Problem items (solved and unsolved)
-    4. Rebuilds graph, notebook, dashboard, evolution
-    5. Verifies determinism by hashing output
+    1. Works every problem out again from its saved metadata and the
+       stored submissions, and brings its note in line -- in place, so
+       nothing typed into it is touched, and no second note appears
+    2. Starts the learning history over: one entry per problem, and for
+       each topic where it stands by now, without the steps in between
+    3. Rebuilds the graph, the notebook and the dashboard
+    4. Derives all of that a second time and compares the two
 
-    The raw submission history is preserved -- only derived artifacts
-    are regenerated. If no client is provided, contests are not
-    re-fetched (existing contest metadata in the vault is reused).
+    What Codeforces said about a problem (its name, rating, tags) can't be
+    derived from submissions, so it's kept, not cleared. The same goes for
+    ids. ``client`` is accepted for symmetry with :func:`run_sync`, but a
+    rebuild never needs the network.
     """
-    state = SyncState(vault_root)
+    state, materialized = SyncState(vault_root), MaterializeState(vault_root)
     handbook = Handbook(root=vault_root)
 
-    # Step 1: Clear derived state
-    state.clear_derived_state()
-
-    # Step 2: Clear evolution log
-    evolution_path = vault_root / ".handbook" / "evolution" / "events.jsonl"
-    if evolution_path.exists():
-        evolution_path.unlink()
-
-    # Step 3: Replay all stored submissions chronologically
-    all_subs = state.all_submissions()
-
-    # Group by problem key
-    by_problem_key: dict[str, list[Submission]] = {}
-    for sub in all_subs:
-        by_problem_key.setdefault(sub.problem_key, []).append(sub)
-    for key in by_problem_key:
-        by_problem_key[key].sort(key=lambda s: s.creation_time_seconds)
-
-    # Build CFSubmission-like objects for replay
-    # We need to reconstruct enough to call build_problem_item
-    # Since we don't have the original CFSubmissions, we use the stored
-    # Submission data directly
-
-    solved_count = 0
-    unsolved_count = 0
-
-    for problem_key, subs in by_problem_key.items():
-        ac_subs = [s for s in subs if s.accepted]
-        if ac_subs:
-            # Solved problem -- build from first AC
-            first_ac = ac_subs[0]
-            _rebuild_solved_problem(state, handbook, problem_key, subs, first_ac)
-            solved_count += 1
-        else:
-            # Unsolved problem -- build from latest submission
-            latest = subs[-1]
-            _rebuild_unsolved_problem(state, handbook, problem_key, subs, latest)
-            unsolved_count += 1
-
-    # Step 4: Rebuild graph and all derived artifacts
-    graph = GraphBuilder(state.known_items()).build()
-    _export_graph(vault_root, graph)
-    compile_notebook_pages(vault_root, state.known_items(), graph)
-
-    materialize_state = MaterializeState(vault_root)
-    materialization = MaterializationEngine(handbook, materialize_state).materialize(
-        state.known_items()
-    )
-    materialize_state.save()
-
-    site_items = list(state.known_items()) + materialization.all_items
-    site_graph = GraphBuilder(site_items).build()
-
-    evolution_log = EvolutionLog(vault_root)
-    evolution = LearningEvolutionEngine(evolution_log).evolve(site_items, site_graph)
-
-    build_notebook_site(vault_root, site_items, site_graph, evolution=evolution_log)
-
     state.handle = handle
+    try:
+        problems = ProblemNotes(handbook, state).rebuild()
+    finally:
+        state.save()
+
+    EvolutionLog.path_in(vault_root).unlink(missing_ok=True)
+    derived = _derive(vault_root, handbook, state, materialized)
     state.last_synced_at = datetime.now()
     state.save()
 
-    # Step 5: Verify determinism
-    deterministic = _verify_determinism(vault_root, state)
-
+    known = [item for item in state.known_items() if isinstance(item, Problem)]
+    solved = sum(1 for problem in known if problem.is_solved)
     return RebuildReport(
         handle=handle,
-        total_submissions=len(all_subs),
-        problems_rebuilt=solved_count + unsolved_count,
-        solved_problems=solved_count,
-        unsolved_problems=unsolved_count,
-        graph_node_count=len(graph),
-        graph_edge_count=len(graph.edges()),
-        deterministic=deterministic,
+        total_submissions=len(state.all_submissions()),
+        problems_rebuilt=len(known),
+        solved_problems=solved,
+        unsolved_problems=len(known) - solved,
+        graph_node_count=len(derived.graph),
+        graph_edge_count=len(derived.graph.edges()),
+        deterministic=_is_deterministic(vault_root),
+        repaired=problems.repaired,
+        restored=problems.restored,
+        warnings=_each_once(problems.warnings, derived.warnings),
     )
 
 
-def _rebuild_solved_problem(
-    state: SyncState,
+@dataclass(frozen=True, slots=True)
+class _Derived:
+    """Everything worked out from the vault's items in one run."""
+
+    graph: KnowledgeGraph
+    notebook_pages: list[CompiledNotebookPage]
+    notebook_site: NotebookSiteReport
+    evolution: EvolutionReport
+    materialization: MaterializationReport | None = None
+    warnings: list[str] = field(default_factory=list)
+
+
+def _derive(
+    vault_root: Path,
     handbook: Handbook,
-    problem_key: str,
-    subs: list[Submission],
-    ac_sub: Submission,
-) -> None:
-    """Rebuild a solved Problem from stored submission history."""
-    # We need to reconstruct a minimal CFSubmission-like structure
-    # to pass to build_problem_item. Since we only have Submission
-    # objects, we build the Problem directly.
-    from handbook.models.enums import Difficulty, Platform, ProblemSource
-    from handbook.sync.mapping import difficulty_from_rating, source_from_participant_type
-
-    # Use the AC submission as the anchor
-    # Reconstruct minimal fields from submission data
-    contest_id_str = str(ac_sub.contest_id) if ac_sub.contest_id is not None else None
-    contest_name = contest_id_str or "gym"
-
-    # Build tags from submission (we don't store them per-submission,
-    # so we use empty list -- the real tags were in the original CFProblem)
-    # This is a known limitation: tags are lost on rebuild if not stored
-    # with each submission. For now, we accept that tags may be empty.
-
-    item = Problem(
-        title=f"Problem {problem_key}",  # Will be disambiguated if needed
-        platform=Platform.CODEFORCES,
-        contest=contest_name,
-        index=problem_key[-1] if problem_key[-1].isalpha() else "A",
-        contest_id=contest_id_str,
-        url=f"https://codeforces.com/contest/{ac_sub.contest_id}/problem/{problem_key[-1]}" if ac_sub.contest_id else "",
-        rating=None,  # Not stored in Submission
-        difficulty=None,
-        source=ProblemSource.PRACTICE,
-        tags=[],
-        submissions=subs,
-    )
-
-    try:
-        handbook.store(item)
-    except DuplicateItemError:
-        pass
-    state.remember_problem(problem_key, item)
-
-
-def _rebuild_unsolved_problem(
     state: SyncState,
-    handbook: Handbook,
-    problem_key: str,
-    subs: list[Submission],
-    latest: Submission,
-) -> None:
-    """Rebuild an unsolved Problem from stored submission history."""
-    from handbook.models.enums import Platform, ProblemSource
+    materialize_state: MaterializeState,
+) -> _Derived:
+    """Materialize what the problems refer to, then publish all of it."""
+    _mend_properties(handbook, state, materialize_state)
+    vault = read_vault(vault_root, state, materialize_state)
+    handbook.follow(vault.notes)
 
-    contest_id_str = str(latest.contest_id) if latest.contest_id is not None else None
-    contest_name = contest_id_str or "gym"
+    engine = MaterializationEngine(handbook, materialize_state)
+    materialization = engine.materialize(vault.problems, known=vault.items)
+    if materialization.created:
+        vault = read_vault(vault_root, state, materialize_state)
+    contests = ContestNotes(handbook, state, materialize_state, vault)
+    contest_changes = contests.bring_up_to_date()
+    materialize_state.save()
+    if contest_changes.updated:
+        vault = read_vault(vault_root, state, materialize_state)
 
-    item = Problem(
-        title=f"Problem {problem_key}",
-        platform=Platform.CODEFORCES,
-        contest=contest_name,
-        index=problem_key[-1] if problem_key[-1].isalpha() else "A",
-        contest_id=contest_id_str,
-        url=f"https://codeforces.com/contest/{latest.contest_id}/problem/{problem_key[-1]}" if latest.contest_id else "",
-        rating=None,
-        difficulty=None,
-        source=ProblemSource.PRACTICE,
-        tags=[],
-        submissions=subs,
+    published = _publish(vault_root, vault.items)
+    return _Derived(
+        graph=published.graph,
+        notebook_pages=published.notebook_pages,
+        notebook_site=published.notebook_site,
+        evolution=published.evolution,
+        materialization=_under_their_names(materialization, vault.items),
+        warnings=_each_once(contest_changes.warnings, vault.warnings),
     )
 
-    try:
-        handbook.store(item)
-    except DuplicateItemError:
-        pass
-    state.remember_problem(problem_key, item)
+
+def _under_their_names(
+    report: MaterializationReport, items: list[KnowledgeItem]
+) -> MaterializationReport:
+    """``report`` with every new item as it is by now: a contest is created
+    under its number, and gets its name right after."""
+    by_id = {item.id: item for item in items}
+    created = [replace(m, item=by_id.get(m.item.id, m.item)) for m in report.created]
+    return replace(report, created=created)
 
 
-def _verify_determinism(vault_root: Path, state: SyncState) -> bool:
-    """Hash the current state and compare with a second rebuild.
-    Returns True if both produce identical output."""
-    import hashlib
-
-    # Hash current state
-    def _hash_state() -> str:
-        h = hashlib.sha256()
-        for item in sorted(state.known_items(), key=lambda i: i.id):
-            h.update(item.id.encode())
-            h.update(str(item.created_at).encode())
-            h.update(str(item.updated_at).encode())
-        return h.hexdigest()
-
-    first_hash = _hash_state()
-
-    # Quick check: re-read state from disk should match
-    state2 = SyncState(vault_root)
-    second_hash = hashlib.sha256()
-    for item in sorted(state2.known_items(), key=lambda i: i.id):
-        second_hash.update(item.id.encode())
-        second_hash.update(str(item.created_at).encode())
-        second_hash.update(str(item.updated_at).encode())
-
-    return first_hash == second_hash.hexdigest()
+def _each_once(*warnings: list[str]) -> list[str]:
+    """All of ``warnings``, but the same trouble with the same note only
+    once. Several stages read the notes, and each says in its own words
+    what it couldn't do about it."""
+    first: dict[tuple[str, str], str] = {}
+    for warning in chain(*warnings):
+        note, trouble = warning.partition(".md")[0], warning.rsplit(": ", 1)[-1]
+        first.setdefault((note, trouble), warning)
+    return list(first.values())
 
 
-def _store_with_title_collision_handling(
-    handbook: Handbook, item: Problem, problem_key: str
-) -> tuple[Path, Problem]:
-    """Store ``item``, disambiguating its title if a *different* problem
-    already occupies that title's slot.
+def _mend_properties(
+    handbook: Handbook, state: SyncState, materialize_state: MaterializeState
+) -> None:
+    """Quote what earlier versions left unquoted: a title with a quote in
+    it, a tag like ``*special``. Such a note can't be read back otherwise,
+    by this package or by Obsidian."""
+    notes, _ = read_notes(handbook.root, knowledge_folders())
+    misquoted = [note for note in notes if note.may_be_misquoted]
+    if not misquoted:
+        return
+    problems = [state.saved_problem(key) for key in state.problem_keys()]
+    saved = {
+        item.id: item
+        for item in [*problems, *materialize_state.known_items()]
+        if item is not None
+    }
+    for note in misquoted:
+        item = saved.get(str(note.properties.get("id")))
+        if item is None:
+            continue
+        try:
+            handbook.refresh(item, previous=item, path=note.path)
+        except HandbookError:
+            continue  # half-edited; whoever reads it next will say so
 
-    Codeforces problem titles are not globally unique -- two different
-    contests can each have a problem called "Sum" or "Array". The
-    common case (a genuinely new title) stores exactly as-is; only a
-    real collision pays the cost of a rename, using ``problem_key``
-    (globally unique by construction) to guarantee the retry succeeds.
+
+def _publish(output_root: Path, items: list[KnowledgeItem]) -> _Derived:
+    """Write everything that follows from the items alone -- graph export,
+    notebook, learning history -- under ``output_root``. It reads nothing
+    but its arguments and the learning history already in ``output_root``,
+    which is what makes it possible to check (:func:`_is_deterministic`).
     """
-    try:
-        return handbook.store(item), item
-    except DuplicateItemError:
-        disambiguated = item.model_copy(
-            update={"title": f"{item.title} (CF {problem_key})"}
+    problems = [item for item in items if isinstance(item, Problem)]
+    others = [item for item in items if not isinstance(item, Problem)]
+    others.sort(key=lambda item: (item.kind, item.slug, item.id))
+
+    graph = GraphBuilder(problems).build()
+    _export_graph(output_root, graph)
+    notebook_pages = compile_notebook_pages(output_root, problems, graph)
+
+    site_items = problems + others
+    site_graph = GraphBuilder(site_items).build()
+    evolution_log = EvolutionLog(output_root)
+    evolution = LearningEvolutionEngine(evolution_log).evolve(site_items, site_graph)
+    notebook_site = build_notebook_site(
+        output_root, site_items, site_graph, evolution=evolution_log
+    )
+    return _Derived(
+        graph=graph,
+        notebook_pages=notebook_pages,
+        notebook_site=notebook_site,
+        evolution=evolution,
+    )
+
+
+def _is_deterministic(vault_root: Path) -> bool:
+    """Derive everything again, from what is on disk now, into an empty
+    folder -- and compare every file with the vault's own copy.
+
+    Only meaningful right after a rebuild: a vault that has been synced
+    many times has a longer learning history than one replayed in one go.
+    """
+    with TemporaryDirectory() as scratch:
+        _publish(Path(scratch), load_vault(vault_root).items)
+        return all(
+            (vault_root / path.relative_to(scratch)).read_bytes() == path.read_bytes()
+            for path in Path(scratch).rglob("*")
+            if path.is_file()
         )
-        return handbook.store(disambiguated), disambiguated
 
 
 def _export_graph(vault_root: Path, graph: KnowledgeGraph) -> None:
@@ -474,21 +372,16 @@ def _export_graph(vault_root: Path, graph: KnowledgeGraph) -> None:
 
 
 def load_current_graph(vault_root: Path) -> KnowledgeGraph:
-    """Rebuild the *current* :class:`KnowledgeGraph` for ``vault_root``,
-    read-only -- no Codeforces call, no new materialization, no write.
+    """The *current* :class:`KnowledgeGraph` of ``vault_root``, with
+    everything its notes say -- read-only: no Codeforces call, no new
+    materialization, no write.
 
-    Combines the same two sources ``run_sync``/``run_rebuild`` already
-    combine into ``site_items`` above (every known ``Problem`` plus
-    every previously materialized Algorithm/Pattern/Mistake/Contest),
-    just without re-running :class:`~handbook.materialize.engine.
-    MaterializationEngine` -- a read-only caller (the ``canvas`` CLI
-    command; a future dev server) must never have the side effect of
-    materializing new items into the vault just from looking at it.
-    Rebuilding this is cheap enough (see
+    The same items ``run_sync``/``run_rebuild`` publish, just without
+    re-running :class:`~handbook.materialize.engine.MaterializationEngine`
+    -- a read-only caller (the ``canvas`` CLI command, for one) must never
+    have the side effect of materializing new items into the vault just
+    from looking at it. Rebuilding this is cheap enough (see
     ``docs/ARCHITECTURE_NOTES_MATERIALIZATION.md``'s performance notes)
     that there's no separate cache to keep in sync here.
     """
-    state = SyncState(vault_root)
-    materialize_state = MaterializeState(vault_root)
-    items = list(state.known_items()) + list(materialize_state.known_items())
-    return GraphBuilder(items).build()
+    return GraphBuilder(load_vault(vault_root).items).build()

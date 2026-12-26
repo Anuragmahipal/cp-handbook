@@ -51,7 +51,9 @@ def test_sync_materializes_the_contest_the_problem_belongs_to(
     assert (vault_root / "Contests" / "1868.md").exists()
 
 
-def test_sync_builds_a_notebook_site_with_a_dashboard(vault_root: Path, cf_submission_payload):
+def test_sync_builds_a_notebook_site_with_a_dashboard(
+    vault_root: Path, cf_submission_payload
+):
     client = _client([cf_submission_payload(id=1, tags=("binary search",))])
 
     report = run_sync("someone", vault_root=vault_root, client=client)

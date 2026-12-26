@@ -4,9 +4,8 @@ from jinja2 import Environment, FileSystemLoader
 
 from handbook.renderers import filters
 
-ROOT = Path(__file__).resolve().parents[2]
-
-TEMPLATE_DIR = ROOT / "templates"
+TEMPLATE_DIR = Path(__file__).parent / "templates"
+"""Part of the package, so that they're there once it's installed."""
 
 env = Environment(
     loader=FileSystemLoader(TEMPLATE_DIR),
@@ -19,6 +18,8 @@ env = Environment(
 # once, is what makes them "reusable" rather than reimplemented per template.
 env.filters.update(
     {
+        "yaml_string": filters.yaml_string,
+        "yaml_entry": filters.yaml_entry,
         "blockquote": filters.blockquote,
         "editable_block": filters.editable_block,
         "mermaid_escape": filters.mermaid_escape,

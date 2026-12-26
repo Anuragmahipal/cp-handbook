@@ -31,7 +31,9 @@ def test_related_section_link_targets_match_real_graph_node_ids():
     result = KnowledgeCompiler(graph).compile(algo)
 
     section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Related Problems"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Related Problems"
     )
     linked_ids = _linked_ids(section)
     expected_node = graph.get("Connectivity")
@@ -49,7 +51,9 @@ def test_unresolved_reference_becomes_a_visible_shadow_link():
     result = KnowledgeCompiler(graph).compile(algo)
 
     section = next(
-        s for s in result.page.sections if s.heading.as_plain_text() == "Related Problems"
+        s
+        for s in result.page.sections
+        if s.heading.as_plain_text() == "Related Problems"
     )
     text = section.blocks[0].content.as_plain_text()
     assert "Some Problem Not Yet Added" in text
@@ -113,7 +117,9 @@ def test_prerequisites_reflect_a_chain_not_just_direct_authoring():
     compiler should show exactly that hop, not silently walk the whole
     transitive chain (that's a job for a future learning-path feature,
     per ARCHITECTURE_NOTES_LEARNING.md's deferred items)."""
-    advanced = Algorithm(title="Heavy-Light Decomposition", prerequisites=["Segment Tree"])
+    advanced = Algorithm(
+        title="Heavy-Light Decomposition", prerequisites=["Segment Tree"]
+    )
     intermediate = Algorithm(title="Segment Tree", prerequisites=["Arrays"])
     basic = Algorithm(title="Arrays")
     graph = GraphBuilder([advanced, intermediate, basic]).build()

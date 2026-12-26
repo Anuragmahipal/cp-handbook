@@ -7,12 +7,11 @@ solved status, timestamps) from this submission history.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
 from handbook.models import Problem, Submission
-from handbook.models.enums import Platform, ProblemSource
+from handbook.models.enums import Platform
 from handbook.sync.codeforces import CFProblem, CFSubmission
 from handbook.sync.mapping import build_problem_item, build_submission
 from handbook.sync.pipeline import run_sync
@@ -134,9 +133,8 @@ def test_problem_first_attempted_at_from_earliest_submission():
         ]
     )
 
-    from datetime import datetime, timezone
     assert problem.first_attempted_at == datetime.fromtimestamp(
-        1_700_000_000, tz=timezone.utc
+        1_700_000_000, tz=UTC
     )
 
 
@@ -155,9 +153,8 @@ def test_problem_solved_at_from_first_ac():
         ]
     )
 
-    from datetime import datetime, timezone
     assert problem.solved_at == datetime.fromtimestamp(
-        1_700_000_200, tz=timezone.utc
+        1_700_000_200, tz=UTC
     )
 
 
@@ -226,12 +223,24 @@ def test_build_problem_item_with_wa_to_ac_sequence():
 def test_sync_stores_all_verdict_types(vault_root: Path, cf_submission_payload):
     """Every Codeforces verdict must be stored, not just OK."""
     submissions = [
-        cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000),
-        cf_submission_payload(id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100),
-        cf_submission_payload(id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200),
-        cf_submission_payload(id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300),
-        cf_submission_payload(id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400),
-        cf_submission_payload(id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500),
+        cf_submission_payload(
+            id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+        ),
+        cf_submission_payload(
+            id=2, verdict="TIME_LIMIT_EXCEEDED", creation_time=1_700_000_100
+        ),
+        cf_submission_payload(
+            id=3, verdict="MEMORY_LIMIT_EXCEEDED", creation_time=1_700_000_200
+        ),
+        cf_submission_payload(
+            id=4, verdict="RUNTIME_ERROR", creation_time=1_700_000_300
+        ),
+        cf_submission_payload(
+            id=5, verdict="COMPILATION_ERROR", creation_time=1_700_000_400
+        ),
+        cf_submission_payload(
+            id=6, verdict="PRESENTATION_ERROR", creation_time=1_700_000_500
+        ),
         cf_submission_payload(id=7, verdict="SKIPPED", creation_time=1_700_000_600),
         cf_submission_payload(id=8, verdict="OK", creation_time=1_700_000_700),
     ]
@@ -255,7 +264,9 @@ def test_duplicate_sync_is_idempotent_for_submissions(
 ):
     """Running sync twice with the same submissions must not create duplicates."""
     submissions = [
-        cf_submission_payload(id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000),
+        cf_submission_payload(
+            id=1, verdict="WRONG_ANSWER", creation_time=1_700_000_000
+        ),
         cf_submission_payload(id=2, verdict="OK", creation_time=1_700_000_200),
     ]
     client = _client(submissions)

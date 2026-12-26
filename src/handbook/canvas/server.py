@@ -11,7 +11,7 @@ together over HTTP:
 ::
 
     GET  /        -> load_current_graph()  -> CanvasRenderer.render()  -> serve html
-    POST /layout  -> parse {node_id, x, y} -> CanvasLayoutStore.set()  -> 204
+    POST /layout  -> parse {node_id, x, y} -> CanvasLayoutStore.set()  -> 200
 
 This module is deliberately stupid on purpose, per explicit review
 feedback: it does not know, and must never come to know:

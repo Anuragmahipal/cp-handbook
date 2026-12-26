@@ -5,7 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from handbook.graph import GraphBuilder
-from handbook.models import Algorithm, Mistake, Pattern, Platform, Problem, Relation, Topic
+from handbook.models import (
+    Algorithm,
+    Mistake,
+    Platform,
+    Problem,
+    Relation,
+    Topic,
+)
 from handbook.sync.notebook_site import build_notebook_site
 
 
@@ -34,7 +41,9 @@ def test_writes_one_page_per_compilable_item_and_a_dashboard(vault_root: Path):
 
 def test_unsupported_kinds_are_skipped_not_crashed_on(vault_root: Path):
     p1 = _problem("Candies")
-    topic = Topic(title="Graphs 101")  # Topic compilation is out of scope for this chunk
+    topic = Topic(
+        title="Graphs 101"
+    )  # Topic compilation is out of scope for this chunk
     graph = GraphBuilder([p1, topic]).build()
 
     report = build_notebook_site(vault_root, [p1, topic], graph)
@@ -137,7 +146,9 @@ def test_dashboard_counts_reflect_materialized_kinds(vault_root: Path):
 
     dashboard_html = report.dashboard_path.read_text(encoding="utf-8")
     assert "Algorithms Learned" in dashboard_html
-    assert "Binary Search (2×)" in dashboard_html  # live backlink count, not a stored counter
+    assert (
+        "Binary Search (2×)" in dashboard_html
+    )  # live backlink count, not a stored counter
 
 
 def test_breadcrumb_kind_link_resolves_to_a_real_dashboard_anchor(vault_root: Path):
@@ -170,6 +181,22 @@ def test_weak_areas_ranks_mistakes_by_live_backlink_count(vault_root: Path):
     off_by_one_pos = dashboard_html.index("Off By One")
     wrong_type_pos = dashboard_html.index("Wrong Data Type")
     assert off_by_one_pos < wrong_type_pos  # 2 occurrences ranks above 1
+
+
+def test_mastery_counts_topics_and_the_problems_somebody_gave_a_status(
+    vault_root: Path,
+):
+    """A problem has no solve count to go by. All of them used to be "new"."""
+    items = [
+        Algorithm(title="Hashing"),
+        Mistake(title="Overflow", status="Needs Review"),
+        _problem("Sum"),
+        _problem("Max", status="Mastered"),
+    ]
+    build_notebook_site(vault_root, items, GraphBuilder(items).build())
+
+    dashboard = (vault_root / "Notebook" / "index.html").read_text("utf-8")
+    assert "<h2>Mastery</h2><p>1 new, 1 due, 1 mastered</p>" in dashboard
 
 
 def test_report_node_and_edge_counts_match_the_input_graph(vault_root: Path):

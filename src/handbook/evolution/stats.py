@@ -23,12 +23,15 @@ all. Reused by both ``AlgorithmCompiler`` (per-item stats, Part 2) and
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 
-from handbook.graph import KnowledgeGraph
-from handbook.models import Problem
+from handbook.evolution.log import EvolutionLog
+from handbook.graph import KnowledgeGraph, Node
+from handbook.learning.enums import ReviewStatus
+from handbook.models import KnowledgeStatus, Mistake, Problem
 from handbook.models.base import KnowledgeItem
 
 _RATING_BUCKET_WIDTH = 200
@@ -52,7 +55,10 @@ def _problem_solve_time(problem: Problem) -> datetime | None:
 
 
 def backlink_problems(
-    graph: KnowledgeGraph, item_id: str, field_name: str, items_by_id: dict[str, KnowledgeItem]
+    graph: KnowledgeGraph,
+    item_id: str,
+    field_name: str,
+    items_by_id: dict[str, KnowledgeItem],
 ) -> list[Problem]:
     """Every ``Problem`` that references ``item_id`` via ``field_name``
     (``"algorithms"``/``"patterns"``/``"mistakes"``), resolved from the
@@ -72,6 +78,72 @@ def backlink_problems(
         if isinstance(item, Problem):
             problems.append(item)
     return problems
+
+
+# -- review status ---------------------------------------------------------------
+
+_REVIEW_STATUS_BY_HAND: dict[KnowledgeStatus, ReviewStatus] = {
+    KnowledgeStatus.NEEDS_REVIEW: ReviewStatus.DUE,
+    KnowledgeStatus.LEARNING: ReviewStatus.LEARNING,
+    KnowledgeStatus.MASTERED: ReviewStatus.MASTERED,
+    KnowledgeStatus.ARCHIVED: ReviewStatus.SUSPENDED,
+}
+"""What the status in a note means for revising it. "Active" is missing on
+purpose: every note starts out that way, so it says nothing."""
+
+
+def review_status(item: KnowledgeItem, log: EvolutionLog | None) -> ReviewStatus:
+    """Where ``item`` stands: what its own note says, if somebody set a
+    status there, and otherwise the milestone its solve count last reached
+    (``handbook.evolution.engine.mastery_for_count``).
+
+    A person's word against a rule of thumb, so the person's counts.
+    """
+    by_hand = _REVIEW_STATUS_BY_HAND.get(item.status)
+    if by_hand is not None:
+        return by_hand
+    return log.latest_mastery_for(item.id) if log is not None else ReviewStatus.NEW
+
+
+def review_queue(
+    items: Iterable[KnowledgeItem], log: EvolutionLog | None
+) -> list[KnowledgeItem]:
+    """Everything that's due: first what somebody marked "Needs Review",
+    then what the solve count calls due, each in order of title."""
+    due = [item for item in items if review_status(item, log) is ReviewStatus.DUE]
+    return sorted(
+        due,
+        key=lambda item: (
+            item.status is not KnowledgeStatus.NEEDS_REVIEW,
+            item.title.lower(),
+            item.id,
+        ),
+    )
+
+
+# -- mistakes ----------------------------------------------------------------------
+
+
+def made_in(mistake: Mistake, graph: KnowledgeGraph) -> list[Node]:
+    """The problems a mistake was made in: every one it's linked to, from
+    either side, in a list or in a sentence. In order of title."""
+    if graph.get(mistake.id) is None:
+        return []
+    problems = {
+        node.id: node
+        for edge, node in graph.related(mistake.id)
+        if edge.provenance == "field:mistakes"
+        or (edge.source == mistake.id and edge.provenance == "field:related_problems")
+        or (node.kind == Problem.KIND and edge.provenance == "field:related_items")
+    }
+    return sorted(problems.values(), key=lambda node: (node.title.lower(), node.id))
+
+
+def times_made(mistake: Mistake, graph: KnowledgeGraph) -> int:
+    """How often a mistake was made: the number of problems it was made in,
+    or the number its own note gives if that's higher."""
+    counted_by_hand = mistake.occurrences if mistake.occurrences > 1 else 0
+    return max(len(made_in(mistake, graph)), counted_by_hand)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,10 +177,8 @@ def algorithm_evolution_stats(
     field_name: str,
     items_by_id: dict[str, KnowledgeItem],
 ) -> AlgorithmEvolutionStats:
-    problems = sorted(
-        backlink_problems(graph, item_id, field_name, items_by_id),
-        key=_problem_solve_time,
-    )
+    linked = backlink_problems(graph, item_id, field_name, items_by_id)
+    problems = sorted((p for p in linked if p.is_solved), key=_problem_solve_time)
     total = len(problems)
     first_solve = _problem_solve_time(problems[0]) if problems else None
     latest_solve = _problem_solve_time(problems[-1]) if problems else None
@@ -119,7 +189,10 @@ def algorithm_evolution_stats(
         frequency = round(total / span_weeks, 2)
 
     histogram = _rating_histogram(problems)
-    recent = [(p.title, _problem_solve_time(p)) for p in problems[-_RECENT_ACTIVITY_LIMIT:][::-1]]
+    recent = [
+        (p.title, _problem_solve_time(p))
+        for p in problems[-_RECENT_ACTIVITY_LIMIT:][::-1]
+    ]
     progression = [(p.title, _problem_solve_time(p), p.rating) for p in problems]
     velocity = _learning_velocity(problems)
 
@@ -140,7 +213,11 @@ def _rating_histogram(problems: Sequence[Problem]) -> list[RatingBucket]:
     for problem in problems:
         counts[_bucket_label(problem.rating)] += 1
     ordered_labels = _bucket_labels()
-    return [RatingBucket(label=label, count=counts.get(label, 0)) for label in ordered_labels if counts.get(label, 0) > 0]
+    return [
+        RatingBucket(label=label, count=counts.get(label, 0))
+        for label in ordered_labels
+        if counts.get(label, 0) > 0
+    ]
 
 
 def _bucket_labels() -> list[str]:
@@ -159,9 +236,14 @@ def _bucket_label(rating: int | None) -> str:
         return "unrated"
     if rating >= _RATING_BUCKET_CEILING:
         return f"{_RATING_BUCKET_CEILING}+"
-    floor = _RATING_BUCKET_FLOOR + (
-        (max(rating, _RATING_BUCKET_FLOOR) - _RATING_BUCKET_FLOOR) // _RATING_BUCKET_WIDTH
-    ) * _RATING_BUCKET_WIDTH
+    floor = (
+        _RATING_BUCKET_FLOOR
+        + (
+            (max(rating, _RATING_BUCKET_FLOOR) - _RATING_BUCKET_FLOOR)
+            // _RATING_BUCKET_WIDTH
+        )
+        * _RATING_BUCKET_WIDTH
+    )
     return f"{floor}-{floor + _RATING_BUCKET_WIDTH - 1}"
 
 
@@ -214,7 +296,9 @@ def personal_statistics(
     )
     rated = [p for p in solved if p.rating is not None]
 
-    average_rating = round(sum(p.rating for p in rated) / len(rated), 1) if rated else None
+    average_rating = (
+        round(sum(p.rating for p in rated) / len(rated), 1) if rated else None
+    )
     rating_growth = _rating_growth(rated)
 
     reference = _problem_solve_time(solved[-1]) if solved else None
@@ -289,7 +373,7 @@ def _solve_streaks(solved: Sequence[Problem]) -> tuple[int, int]:
         return 0, 0
     longest = 1
     current = 1
-    for previous_day, day in zip(days, days[1:]):
+    for previous_day, day in pairwise(days):
         if (day - previous_day) <= _STREAK_GAP_TOLERANCE:
             current += 1
         else:

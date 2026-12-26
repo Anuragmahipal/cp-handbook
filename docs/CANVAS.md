@@ -17,10 +17,11 @@ programmatically or read it one page at a time in the notebook site.
 Canvas is a **sibling renderer**, not a new pipeline stage. It sits at
 the same level as `MarkdownRenderer` and `NotebookRenderer`: something
 that consumes an already-built `KnowledgeGraph`/`Page` and produces
-output, changing nothing upstream of it.
+output, changing nothing upstream of it. It reads the vault as it is at
+that moment, hand edits included, whether they were synced since or not.
 
 ```
-SyncState + MaterializeState (vault, already on disk)
+the vault: its notes, and the saved state behind them
         │
         ▼
 load_current_graph(vault_root)      handbook.sync.pipeline

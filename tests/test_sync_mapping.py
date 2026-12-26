@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from handbook.models import Submission
 from handbook.models.enums import Difficulty, Platform, ProblemSource
 from handbook.sync.codeforces import CFProblem, CFSubmission
 from handbook.sync.mapping import (

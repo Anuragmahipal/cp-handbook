@@ -5,13 +5,22 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from handbook.evolution.events import EventKind, KnowledgeGrowth, LearningEvent, MasteryChange
+from handbook.evolution.events import (
+    EventKind,
+    KnowledgeGrowth,
+    LearningEvent,
+    MasteryChange,
+)
 from handbook.evolution.log import EvolutionLog
 from handbook.learning.enums import ReviewStatus
 
 
-def _event(event_id: str, item_id: str = "p1", when: datetime = datetime(2026, 1, 1)) -> LearningEvent:
-    return LearningEvent(id=event_id, kind=EventKind.SOLVED, item_id=item_id, when=when, summary="x")
+def _event(
+    event_id: str, item_id: str = "p1", when: datetime = datetime(2026, 1, 1)
+) -> LearningEvent:
+    return LearningEvent(
+        id=event_id, kind=EventKind.SOLVED, item_id=item_id, when=when, summary="x"
+    )
 
 
 def test_append_writes_a_new_event(vault_root: Path):
@@ -117,3 +126,24 @@ def test_latest_mastery_for_returns_the_most_recent_change(vault_root: Path):
         )
     )
     assert log.latest_mastery_for("algo-a") == ReviewStatus.DUE
+
+
+def test_merging_the_logs_of_two_computers_leaves_a_log(vault_root: Path):
+    """Git puts markers where both sides added something. Neither those nor a
+    line that was cut short may keep a sync from running."""
+    log = EvolutionLog(vault_root)
+    for event_id in ("e1", "e2", "e3"):
+        log.append(_event(event_id))
+    path = EvolutionLog.path_in(vault_root)
+    one, two, three = path.read_text(encoding="utf-8").splitlines()
+    path.write_text(
+        f"{one}\n<<<<<<< HEAD\n{two}\n=======\n{two}\n{three}\n>>>>>>> a\n[1]\n"
+        f"{one[:30]}\n",
+        encoding="utf-8",
+    )
+
+    merged = EvolutionLog(vault_root)
+
+    assert [event.id for event in merged.events()] == ["e1", "e2", "e3"]
+    assert merged.append(_event("e4")) is True
+    assert len(EvolutionLog(vault_root).events()) == 4

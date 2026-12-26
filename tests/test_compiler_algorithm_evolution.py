@@ -38,7 +38,9 @@ def test_no_evolution_log_produces_no_evolution_sections():
     assert "Learning History" not in headings
 
 
-def test_evolution_log_with_no_events_for_this_item_produces_no_sections(vault_root: Path):
+def test_evolution_log_with_no_events_for_this_item_produces_no_sections(
+    vault_root: Path,
+):
     algo = Algorithm(title="Binary Search")
     graph = GraphBuilder([algo]).build()
     log = EvolutionLog(vault_root)  # empty -- nothing evolved yet
@@ -52,7 +54,11 @@ def test_evolution_log_with_solves_adds_the_expected_sections(vault_root: Path):
     base = datetime(2026, 1, 1)
     algo = Algorithm(title="Binary Search")
     problems = [
-        _problem(f"P{i}", base + timedelta(days=i * 3), algorithms=[Relation(target="Binary Search")])
+        _problem(
+            f"P{i}",
+            base + timedelta(days=i * 3),
+            algorithms=[Relation(target="Binary Search")],
+        )
         for i in range(3)
     ]
     items = problems + [algo]
@@ -61,7 +67,9 @@ def test_evolution_log_with_solves_adds_the_expected_sections(vault_root: Path):
     log = EvolutionLog(vault_root)
     LearningEvolutionEngine(log).evolve(items, graph)
 
-    result = KnowledgeCompiler(graph, evolution=log, items_by_id=items_by_id).compile(algo)
+    result = KnowledgeCompiler(graph, evolution=log, items_by_id=items_by_id).compile(
+        algo
+    )
 
     headings = _headings(result.page)
     assert "Learning Progress" in headings
@@ -87,7 +95,9 @@ def test_learning_history_section_present_on_every_compiler_kind(vault_root: Pat
     log = EvolutionLog(vault_root)
     LearningEvolutionEngine(log).evolve(items, graph)
 
-    compiler = KnowledgeCompiler(graph, evolution=log, items_by_id={i.id: i for i in items})
+    compiler = KnowledgeCompiler(
+        graph, evolution=log, items_by_id={i.id: i for i in items}
+    )
 
     problem_headings = _headings(compiler.compile(problem).page)
     assert "Learning History" in problem_headings

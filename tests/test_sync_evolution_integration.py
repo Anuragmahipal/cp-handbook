@@ -60,7 +60,10 @@ def test_incremental_sync_appends_new_history_without_touching_old(
     first_event_ids = {e.id for e in log_after_first.events()}
 
     client_2 = _client(
-        [cf_submission_payload(id=1), cf_submission_payload(id=2, index="B", name="Second")]
+        [
+            cf_submission_payload(id=1),
+            cf_submission_payload(id=2, index="B", name="Second"),
+        ]
     )
     run_sync("someone", vault_root=vault_root, client=client_2)
     log_after_second = EvolutionLog(vault_root)

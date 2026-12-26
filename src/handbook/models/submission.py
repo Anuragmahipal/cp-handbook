@@ -9,7 +9,7 @@ streaks, verdict sequences) rather than maintaining them manually.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +53,7 @@ class Submission:
     @property
     def creation_time(self) -> datetime:
         """The submission creation time as a timezone-aware ``datetime``."""
-        return datetime.fromtimestamp(self.creation_time_seconds, tz=timezone.utc)
+        return datetime.fromtimestamp(self.creation_time_seconds, tz=UTC)
 
     def to_dict(self) -> dict:
         """Serialize to a plain dict for JSON storage."""

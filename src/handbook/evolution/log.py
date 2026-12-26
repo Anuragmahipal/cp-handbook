@@ -13,16 +13,15 @@ just as an invariant this module promises to maintain in memory --
 there is no code path in this module that can truncate or overwrite a
 previously-written line.
 
-Mirrors the same "no vault loader, so keep our own record" reasoning
-:class:`handbook.materialize.state.MaterializeState` already
-established for materialized items -- except here, unlike
-``MaterializeState``, there is nothing to protect from being
-overwritten, because nothing is ever rewritten in the first place.
+Unlike :class:`handbook.materialize.state.MaterializeState`, there is
+nothing here to protect from being overwritten, because nothing is ever
+rewritten in the first place.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import UTC
 from pathlib import Path
 
 from handbook.evolution.events import (
@@ -44,14 +43,33 @@ _MODEL_BY_KIND: dict[EventKind, type[LearningEvent]] = {
 }
 
 
+def _event_in(line: str) -> LearningEvent | None:
+    """The event one line of the log records. ``None`` if there's none in it:
+    a conflict marker, say, from merging the logs of two computers. What
+    stands between the markers is still good."""
+    try:
+        data = json.loads(line)
+        event = _MODEL_BY_KIND[EventKind(data["kind"])].model_validate(data)
+    except (ValueError, KeyError, TypeError):
+        return None
+    if event.when.tzinfo is None:  # as the first versions wrote it
+        event = event.model_copy(update={"when": event.when.replace(tzinfo=UTC)})
+    return event
+
+
 class EvolutionLog:
     """One vault's full learning history, loaded once and appended to
     as :class:`~handbook.evolution.engine.LearningEvolutionEngine`
     discovers new facts.
     """
 
+    @staticmethod
+    def path_in(vault_root: Path) -> Path:
+        """Where ``vault_root`` keeps its log."""
+        return vault_root / _LOG_RELATIVE_PATH
+
     def __init__(self, vault_root: Path) -> None:
-        self._path = vault_root / _LOG_RELATIVE_PATH
+        self._path = self.path_in(vault_root)
         self._events: list[LearningEvent] = []
         self._known_ids: set[str] = set()
         self._load()
@@ -59,15 +77,11 @@ class EvolutionLog:
     def _load(self) -> None:
         if not self._path.exists():
             return
-        for raw_line in self._path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            data = json.loads(line)
-            model = _MODEL_BY_KIND[EventKind(data["kind"])]
-            event = model.model_validate(data)
-            self._events.append(event)
-            self._known_ids.add(event.id)
+        for line in self._path.read_text(encoding="utf-8").splitlines():
+            event = _event_in(line)
+            if event is not None and event.id not in self._known_ids:
+                self._events.append(event)
+                self._known_ids.add(event.id)
 
     def has(self, event_id: str) -> bool:
         return event_id in self._known_ids
@@ -115,16 +129,28 @@ class EvolutionLog:
         baseline :class:`~handbook.evolution.engine.
         LearningEvolutionEngine` diffs the live graph count against to
         decide whether growth actually happened this run."""
-        growths = [event for event in self.events_for(item_id) if isinstance(event, KnowledgeGrowth)]
-        if not growths:
-            return 0
-        return max(growths, key=lambda event: event.when).new_total
+        growths = [
+            event
+            for event in self.events_for(item_id)
+            if isinstance(event, KnowledgeGrowth)
+        ]
+        return growths[-1].new_total if growths else 0
+
+    def mastery_changes_for(self, item_id: str) -> list[MasteryChange]:
+        """Every change of ``item_id``'s mastery status, in the order they
+        were recorded."""
+        return [
+            event
+            for event in self.events_for(item_id)
+            if isinstance(event, MasteryChange)
+        ]
 
     def latest_mastery_for(self, item_id: str) -> ReviewStatus:
         """The most recently recorded mastery status for ``item_id``,
         or :attr:`~handbook.learning.enums.ReviewStatus.NEW` if none
-        has ever been recorded."""
-        changes = [event for event in self.events_for(item_id) if isinstance(event, MasteryChange)]
-        if not changes:
-            return ReviewStatus.NEW
-        return max(changes, key=lambda event: event.when).new_status
+        has ever been recorded.
+
+        Recorded last, not dated last: a status can go down again without
+        anything new having been solved."""
+        changes = self.mastery_changes_for(item_id)
+        return changes[-1].new_status if changes else ReviewStatus.NEW

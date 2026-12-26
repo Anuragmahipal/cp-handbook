@@ -86,7 +86,9 @@ def test_problems_section_reflects_graph():
     graph = GraphBuilder([contest, problem_a, problem_b]).build()
     result = KnowledgeCompiler(graph).compile(contest)
 
-    section = next(s for s in result.page.sections if s.heading.as_plain_text() == "Problems")
+    section = next(
+        s for s in result.page.sections if s.heading.as_plain_text() == "Problems"
+    )
     text = section.blocks[0].content.as_plain_text()
     assert "Problem A" in text
     assert "Problem B" in text

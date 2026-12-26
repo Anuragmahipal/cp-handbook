@@ -7,14 +7,19 @@ mastery updates, timeline ordering.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from handbook.evolution.engine import LearningEvolutionEngine, mastery_for_count
+from handbook.evolution.engine import (
+    LearningEvolutionEngine,
+    _solved_event_id,
+    mastery_for_count,
+)
+from handbook.evolution.events import EventKind, LearningEvent
 from handbook.evolution.log import EvolutionLog
 from handbook.graph import GraphBuilder
 from handbook.learning.enums import ReviewStatus
-from handbook.models import Algorithm, Platform, Problem, Relation
+from handbook.models import Algorithm, Mistake, Platform, Problem, Relation
 
 
 def _problem(title: str, when: datetime, **fields) -> Problem:
@@ -65,6 +70,47 @@ def test_unsolved_problem_records_an_attempted_event(vault_root: Path):
     report = engine.evolve([problem], graph)
 
     assert "Attempted" in report.learning_events[0].summary
+
+
+def test_a_first_attempt_that_is_accepted_later_is_recorded_as_solved(
+    vault_root: Path,
+):
+    """Both happened at the same second, being the same submission: its
+    verdict wasn't in yet when it was first seen."""
+    engine, log = _engine(vault_root)
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    tried = _problem("Candies", when, id="p", solved=False, first_attempted_at=when)
+    solved = _problem("Candies", when, id="p", solved_at=when, first_attempted_at=when)
+
+    for problem in (tried, solved, solved):
+        engine.evolve([problem], GraphBuilder([problem]).build())
+
+    assert [event.summary for event in log.events()] == [
+        "Attempted Candies",
+        "Solved Candies",
+    ]
+
+
+def test_an_attempt_an_earlier_version_recorded_is_not_recorded_again(
+    vault_root: Path,
+):
+    """It gave an attempt the id of a solve."""
+    engine, log = _engine(vault_root)
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    problem = _problem("Candies", when, id="p", solved=False, first_attempted_at=when)
+    log.append(
+        LearningEvent(
+            id=_solved_event_id("p", int(when.timestamp())),
+            kind=EventKind.ATTEMPTED,
+            item_id="p",
+            when=when,
+            summary="Attempted Candies",
+        )
+    )
+
+    engine.evolve([problem], GraphBuilder([problem]).build())
+
+    assert len(log.events()) == 1
 
 
 # -- duplicate sync: Part 7 -------------------------------------------------
@@ -128,7 +174,11 @@ def test_large_sync_records_an_event_per_problem_and_growth_for_shared_algorithm
     engine, log = _engine(vault_root)
     base = datetime(2026, 1, 1)
     problems = [
-        _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+        _problem(
+            f"P{i}",
+            base + timedelta(days=i),
+            algorithms=[Relation(target="Binary Search")],
+        )
         for i in range(150)
     ]
     algo = Algorithm(title="Binary Search")
@@ -158,7 +208,11 @@ def test_mastery_updates_incrementally_as_solves_accumulate(vault_root: Path):
 
     for i in range(6):
         problems.append(
-            _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+            _problem(
+                f"P{i}",
+                base + timedelta(days=i),
+                algorithms=[Relation(target="Binary Search")],
+            )
         )
         items = problems + [algo]
         graph = GraphBuilder(items).build()
@@ -166,8 +220,69 @@ def test_mastery_updates_incrementally_as_solves_accumulate(vault_root: Path):
         if report.mastery_changes:
             seen_statuses.append(report.mastery_changes[0].new_status)
 
-    assert seen_statuses == [ReviewStatus.LEARNING, ReviewStatus.DUE, ReviewStatus.MASTERED]
+    assert seen_statuses == [
+        ReviewStatus.LEARNING,
+        ReviewStatus.DUE,
+        ReviewStatus.MASTERED,
+    ]
     assert log.latest_mastery_for(algo.id) == ReviewStatus.MASTERED
+
+
+def _evolve(engine, item, field: str, solved: list[bool]):
+    """One problem per entry of ``solved``, all of them linked to ``item``."""
+    problems = [
+        _problem(
+            f"P{i}",
+            datetime(2026, 1, 1) + timedelta(days=i),
+            id=f"p{i}",
+            solved=is_solved,
+            **{field: [Relation(target=item.title)]},
+        )
+        for i, is_solved in enumerate(solved)
+    ]
+    return engine.evolve([*problems, item], GraphBuilder([*problems, item]).build())
+
+
+def test_failing_at_a_topic_is_not_mastering_it(vault_root: Path):
+    engine, log = _engine(vault_root)
+    topic = Algorithm(title="Flows")
+
+    report = _evolve(engine, topic, "algorithms", [False] * 5)
+
+    assert report.knowledge_growth[0].new_total == 5
+    assert report.mastery_changes == []
+    assert log.latest_mastery_for(topic.id) == ReviewStatus.NEW
+
+
+def test_mastery_goes_down_again_when_it_was_not_deserved(vault_root: Path):
+    """A solution fails the system tests, a wrong link is removed -- or an
+    earlier version counted the problems that were never solved, too."""
+    engine, log = _engine(vault_root)
+    topic = Algorithm(title="Flows")
+    statuses = []
+    for solved in ([True] * 5, [True] * 4 + [False], [True] * 4 + [False], [True] * 5):
+        report = _evolve(engine, topic, "algorithms", solved)
+        statuses.append(log.latest_mastery_for(topic.id))
+
+    assert statuses == [
+        ReviewStatus.MASTERED,
+        ReviewStatus.DUE,
+        ReviewStatus.DUE,
+        ReviewStatus.MASTERED,
+    ]
+    assert [e.new_status for e in report.mastery_changes] == [ReviewStatus.MASTERED]
+    assert EvolutionLog(vault_root).latest_mastery_for(topic.id) == statuses[-1]
+
+
+def test_a_mistake_is_not_mastered_by_making_it_again(vault_root: Path):
+    engine, log = _engine(vault_root)
+    mistake = Mistake(title="Overflow")
+    statuses = []
+    for times in (1, 3, 5, 50):
+        _evolve(engine, mistake, "mistakes", [False] * times)
+        statuses.append(log.latest_mastery_for(mistake.id))
+
+    assert statuses == [ReviewStatus.LEARNING] + [ReviewStatus.DUE] * 3
 
 
 def test_knowledge_growth_recorded_each_time_backlink_count_increases(vault_root: Path):
@@ -182,7 +297,9 @@ def test_knowledge_growth_recorded_each_time_backlink_count_increases(vault_root
     assert report1.knowledge_growth[0].previous_total == 0
     assert report1.knowledge_growth[0].new_total == 1
 
-    p2 = _problem("P1", base + timedelta(days=1), algorithms=[Relation(target="Binary Search")])
+    p2 = _problem(
+        "P1", base + timedelta(days=1), algorithms=[Relation(target="Binary Search")]
+    )
     items = [p1, p2, algo]
     graph = GraphBuilder(items).build()
     report2 = engine.evolve(items, graph)
@@ -216,7 +333,11 @@ def test_per_item_timeline_ordering_mixes_solves_growth_and_mastery_correctly(
     problems: list[Problem] = []
     for i in range(3):
         problems.append(
-            _problem(f"P{i}", base + timedelta(days=i), algorithms=[Relation(target="Binary Search")])
+            _problem(
+                f"P{i}",
+                base + timedelta(days=i),
+                algorithms=[Relation(target="Binary Search")],
+            )
         )
         items = problems + [algo]
         graph = GraphBuilder(items).build()

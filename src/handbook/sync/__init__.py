@@ -3,17 +3,19 @@
 .. code-block:: text
 
     cp-handbook init    # configure a Codeforces handle + vault
-    cp-handbook sync    # fetch new accepted submissions, update the vault
+    cp-handbook sync    # fetch new submissions, update the vault
+    cp-handbook search  # look something up in the vault
     cp-handbook status  # see what's configured and what's been synced
+    cp-handbook canvas  # render the vault's graph
 
-``sync`` runs the full pipeline for every newly accepted submission:
+``sync`` runs the full pipeline for every problem in the submissions:
 
 .. code-block:: text
 
     Submission (Codeforces)
         -> Problem object          (handbook.sync.mapping)
         -> Knowledge object        (models.Problem, a KnowledgeItem)
-        -> Store                   (Handbook.store -- existing engine)
+        -> Store or refresh        (handbook.sync.problems)
         -> Graph update            (GraphBuilder -- existing engine)
         -> Revision note           (structured intermediate format,
                                      NOT a final handwritten note)

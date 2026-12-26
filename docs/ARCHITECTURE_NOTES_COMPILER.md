@@ -1,5 +1,12 @@
 # Knowledge → LIR Compiler — Architecture Notes
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: what a person wrote is compiled too, Markdown and
+> all (`handbook.learning.compiler.markdown`), so a `Problem` page has the
+> Approach, Core Idea and Notes sections this document says it can't have —
+> once somebody wrote them. And a `ReviewCue` no longer always starts as
+> `NEW`: it says where the item stands (`handbook.evolution.review_status`).
+
 ## Where this sits
 
 ```

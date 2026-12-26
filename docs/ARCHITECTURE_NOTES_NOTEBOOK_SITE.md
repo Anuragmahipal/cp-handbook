@@ -1,5 +1,13 @@
 # Architecture Notes: Notebook Site (navigation, timeline, dashboard)
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: the review queue lists what's marked "Needs
+> Review" in a note, then what the solve count calls due
+> (`handbook.evolution.review_queue`), and mastery is counted by item. A
+> mistake's own `occurrences` counts if somebody wrote a higher number there.
+> Pages of items that are gone are removed. In the pipeline, all of this is
+> in `_publish()`.
+
 ## Where this sits
 
 `handbook.sync.notebook_site.build_notebook_site()` is the last step

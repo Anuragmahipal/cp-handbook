@@ -1,7 +1,7 @@
 """Reusable rendering helpers shared by every Markdown template.
 
-These are plain, dependency-free string functions -- no model or storage
-imports -- registered as Jinja filters in :mod:`handbook.template_engine`.
+These are plain string functions -- no model or storage imports --
+registered as Jinja filters in :mod:`handbook.template_engine`.
 Keeping them here (rather than inline in template code) is what makes
 them genuinely reusable: every template calls the *same* function for
 the same job, so a callout, a relationship diagram, or a status emoji
@@ -13,7 +13,46 @@ rendering stays a pure "data in, Markdown string out" concern.
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
+from functools import cache
+
+import yaml
+
+from handbook.utils.wikilinks import without_wikilinks
+
+# -- YAML properties -----------------------------------------------------------
+
+_NEEDS_ESCAPING = re.compile("[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]")
+"""Characters JSON is happy to leave in a string and YAML isn't: some are
+simply not allowed, the others count as line breaks."""
+
+
+def yaml_string(value: object) -> str:
+    """``value`` as a double-quoted YAML string, whatever it contains.
+
+    Every text property in a note goes through this. A JSON string is a
+    valid YAML one as long as the few characters above are escaped too.
+    """
+    quoted = json.dumps(str(value), ensure_ascii=False)
+    return _NEEDS_ESCAPING.sub(lambda match: f"\\u{ord(match[0]):04x}", quoted)
+
+
+@cache
+def yaml_entry(value: str) -> str:
+    """``value`` as an entry of a YAML list: as it is if that reads back
+    as the same text, quoted if not.
+
+    Most tags (``dp``, ``2-sat``, ``brute force``) need no quotes and look
+    better without. ``*special`` and ``yes`` do need them.
+    """
+    try:
+        plain = yaml.safe_load(f"- {value}") == [value]
+    except (yaml.YAMLError, ValueError):
+        plain = False
+    return value if plain else yaml_string(value)
+
 
 # -- Obsidian callout construction -------------------------------------------
 
@@ -39,17 +78,15 @@ def blockquote(text: str) -> str:
 def editable_block(value: str, marker: str, placeholder: str) -> str:
     """Wrap free-form, human/AI-authored prose in HTML comment markers.
 
-    Structured fields (tags, relations, timestamps) are always fully
-    regenerated from the model on every render -- that's fine, they're
-    deterministic. Prose fields (an algorithm's intuition, a mistake's
-    cause) are meant to accumulate hand-written insight over time, so
-    they're marked as a distinct island in the output:
+    Prose fields (an algorithm's intuition, a mistake's cause) are meant
+    to accumulate hand-written insight over time, so they're marked as a
+    distinct island in the output:
 
     ``<!-- ai:<marker>:start -->`` / ``<!-- ai:<marker>:end -->``
 
-    Storage doesn't do read-merge-write yet (that's future work, not
-    this chunk), but the markers make each editable region unambiguous
-    to find and are invisible in Obsidian's rendered preview.
+    The markers are invisible in Obsidian's rendered preview, and make
+    each editable region unambiguous to find: that's how
+    :mod:`handbook.notes.content` reads it back.
     """
     stripped = value.strip() if value else ""
     body = stripped if stripped else placeholder
@@ -60,8 +97,10 @@ def editable_block(value: str, marker: str, placeholder: str) -> str:
 
 
 def mermaid_escape(text: str) -> str:
-    """Escape characters that would break a quoted Mermaid node label."""
-    return text.replace('"', "&quot;").replace("\n", " ").strip()
+    """Escape characters that would break a quoted Mermaid node label, and
+    show a link or bold text as the words it consists of."""
+    words = re.sub(r"^\*\*(.+)\*\*$", r"\1", without_wikilinks(text))
+    return words.replace('"', "&quot;").replace("\n", " ").strip()
 
 
 # -- Small value-to-display transforms -----------------------------------------

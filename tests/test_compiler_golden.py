@@ -25,7 +25,15 @@ import pytest
 
 from handbook.graph import GraphBuilder
 from handbook.learning.compiler import KnowledgeCompiler
-from handbook.models import Algorithm, Contest, ContestType, Mistake, Pattern, Platform, Problem
+from handbook.models import (
+    Algorithm,
+    Contest,
+    ContestType,
+    Mistake,
+    Pattern,
+    Platform,
+    Problem,
+)
 from handbook.renderers.notebook import NotebookRenderer
 
 _GOLDEN_DIR = Path(__file__).parent / "golden_compiled_notebook"
@@ -50,7 +58,10 @@ def _fixed_vault() -> dict[str, object]:
         ),
         time_complexity="O(n log n) preprocessing, O(log n) per query",
         space_complexity="O(n log n)",
-        pitfalls=["Off-by-one in the LOG bound", "Forgetting to precompute depth first"],
+        pitfalls=[
+            "Off-by-one in the LOG bound",
+            "Forgetting to precompute depth first",
+        ],
         related_problems=["Lowest Common Ancestor"],
         created_at=_T,
         updated_at=_T,

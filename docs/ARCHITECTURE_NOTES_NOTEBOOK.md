@@ -1,5 +1,10 @@
 # Notebook Renderer — Architecture Notes
 
+> A record of why this part is the way it is, written while it was built.
+> What has changed since: `handbook.sync.notebook_site` adds the navigation
+> between pages that this document lists as deferred, and there are
+> screenshots in `screenshots/`.
+
 ## Where this sits
 
 ```

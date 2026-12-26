@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
+from itertools import combinations
+from random import Random
+
 from handbook.graph import DuplicateGroup, GraphBuilder
 from handbook.models import Algorithm
 
@@ -136,3 +140,50 @@ def test_extra_detectors_are_pluggable():
     assert len(report.extra) == 1
     assert report.extra[0].reason == "semantic"
     assert not report.is_empty()
+
+
+def test_titles_told_apart_by_the_brackets_at_the_end_are_not_duplicates():
+    """Codeforces has an easy and a hard version of many a problem, and two
+    problems with one title get their number added here."""
+    titles = [
+        "Guess the K-th Zero (Easy version)",
+        "Guess the K-th Zero (Hard version)",
+        "Yet Another Problem About Array Coloring",
+        "Yet Another Problem About Array Coloring (CF 1933B)",
+        "Yet Another Problem About Array Coloring (CF 1857A)",
+    ]
+    graph = GraphBuilder([Algorithm(title=title) for title in titles]).build()
+
+    assert graph.duplicate_detector().find_near_duplicate_names() == []
+
+
+def test_brackets_do_not_hide_a_slip_of_the_pen_in_front_of_them():
+    a = Algorithm(title="Guess the K-th Zero (Easy version)")
+    b = Algorithm(title="Guess the K-th Zeor (Easy version)")
+    graph = GraphBuilder([a, b]).build()
+
+    (group,) = graph.duplicate_detector().find_near_duplicate_names()
+
+    assert group.node_ids == [a.id, b.id]
+
+
+def test_ruling_pairs_out_early_misses_none():
+    """The shortcut has to find what comparing every pair in full does."""
+    random = Random(7)
+    words = ["sum", "sums", "array", "arrays", "tree", "trees", "of", "two", "too"]
+    items = [
+        Algorithm(title=" ".join(random.choices(words, k=random.randint(1, 5))))
+        for _ in range(120)
+    ]
+    graph = GraphBuilder(items).build()
+
+    found = graph.duplicate_detector().find_near_duplicate_names()
+
+    expected = [
+        ([a.id, b.id], f"similarity={ratio:.2f}")
+        for a, b in combinations(items, 2)
+        if a.title != b.title
+        and (ratio := SequenceMatcher(None, a.title, b.title).ratio()) >= 0.87
+    ]
+    assert len(expected) > 20
+    assert [(group.node_ids, group.detail) for group in found] == expected

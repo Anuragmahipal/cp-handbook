@@ -3,12 +3,12 @@
 
 {% block frontmatter -%}
 ---
-title: "{{ title }}"
-id: "{{ id }}"
+title: {{ title | yaml_string }}
+id: {{ id | yaml_string }}
 {% if aliases -%}
 aliases:
 {% for a in aliases %}
-  - "{{ a }}"
+  - {{ a | yaml_string }}
 {% endfor %}
 {% else -%}
 aliases: []
@@ -16,23 +16,23 @@ aliases: []
 {% if tags -%}
 tags:
 {% for tag in tags %}
-  - {{ tag }}
+  - {{ tag | yaml_entry }}
 {% endfor %}
 {% else -%}
 tags: []
 {% endif -%}
-platform: "{{ platform }}"
-contest: "{{ contest }}"
-index: "{{ index }}"
-contest_id: "{{ contest_id or '' }}"
-url: "{{ url }}"
+platform: {{ platform | yaml_string }}
+contest: {{ contest | yaml_string }}
+index: {{ index | yaml_string }}
+contest_id: {{ (contest_id or '') | yaml_string }}
+url: {{ url | yaml_string }}
 rating: {{ rating if rating is not none else "null" }}
-difficulty: "{{ difficulty or '' }}"
-status: "{{ status }}"
-source: "{{ source }}"
+difficulty: {{ (difficulty or '') | yaml_string }}
+status: {{ status | yaml_string }}
+source: {{ source | yaml_string }}
 solved: {{ solved | lower }}
-created: "{{ created_at }}"
-updated: "{{ updated_at }}"
+created: {{ created_at | yaml_string }}
+updated: {{ updated_at | yaml_string }}
 ---
 {% endblock %}
 

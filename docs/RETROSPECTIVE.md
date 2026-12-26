@@ -1,5 +1,10 @@
 # Retrospective
 
+> Written when Version 1 was declared feature-complete, and left as it was.
+> What it misses most has been built since: notes are read back from the
+> vault, a contest's list of problems grows, and a rebuild keeps ratings
+> and tags. `docs/DESIGN_DECISIONS.md` says how.
+
 Version 1 is feature-complete. This document looks back at how it got
 built, written like a postmortem rather than a feature list — what the
 original goals were, what held up, what was tried and rejected, and
@@ -13,7 +18,7 @@ Read from `docs/MANIFESTO.md` and `docs/PRODUCT.md`: build a notebook
 that compounds — one where every solved problem permanently improves
 the learner, not just the vault. The manifesto's own stated test for
 whether to build something at all was "will this make the notebook
-smarter after the next solved problem." `docs/PROJECT_DIRECTION.md`
+smarter after the next solved problem." `PROJECT_DIRECTION.md`
 (written after the infrastructure described here was judged
 sufficient) reframes the next milestone as the *Learning Experience*
 — "I genuinely want to revise from these notes" — explicitly not more

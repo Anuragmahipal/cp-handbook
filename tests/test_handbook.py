@@ -62,6 +62,27 @@ def test_unicode_title_is_stored_without_error(hb: Handbook, vault_root: Path):
     assert "Быстрое возведение в степень" in path.read_text(encoding="utf-8")
 
 
+def test_a_title_can_be_longer_than_a_file_name(hb: Handbook):
+    long, longer = (Algorithm(title=word * 200, id="a") for word in ("Sum ", "Max "))
+
+    path = hb.store(long)
+    renamed = hb.refresh(longer, previous=long)
+
+    assert path.name == "-".join(["sum"] * 50) + ".md"
+    assert renamed.name == "-".join(["max"] * 50) + ".md"
+    assert not path.exists()
+    with pytest.raises(DuplicateItemError):
+        hb.store(Algorithm(title="Max " * 201))
+
+
+def test_a_new_title_of_symbols_only_does_not_rename_the_note(hb: Handbook):
+    before = Algorithm(title="Hashing", id="a")
+    path = hb.store(before)
+
+    assert hb.refresh(Algorithm(title="#!?", id="a"), previous=before) == path
+    assert 'title: "#!?"' in path.read_text(encoding="utf-8")
+
+
 def test_storing_same_id_twice_updates_in_place(hb: Handbook, vault_root: Path):
     item = Algorithm(title="KMP")
 
@@ -95,6 +116,23 @@ def test_updating_by_id_preserves_created_at_and_bumps_updated_at(hb: Handbook):
     assert second_created == first_created
     assert second_updated != first_updated
     assert "updated-tag" in second_content
+
+
+def test_create_never_writes_over_a_note(hb: Handbook):
+    """``store()`` would: to it, the same id means the same note."""
+    item = Algorithm(title="Hashing", id="a")
+    path = hb.create(item)
+    path.write_text("mine", encoding="utf-8")
+
+    with pytest.raises(DuplicateItemError, match="already has a note"):
+        hb.create(item)
+    with pytest.raises(DuplicateItemError):
+        hb.create(item.model_copy(update={"title": "Renamed"}))
+    with pytest.raises(DuplicateItemError):
+        hb.create(Algorithm(title="Hashing", id="b"))
+
+    assert path.read_text(encoding="utf-8") == "mine"
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_overwrite_policy_rejects_by_default(hb: Handbook):

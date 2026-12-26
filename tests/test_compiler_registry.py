@@ -17,7 +17,15 @@ from handbook.learning.compiler import (
     default_registry,
 )
 from handbook.learning.compiler.context import CompilationContext
-from handbook.models import Algorithm, Contest, Mistake, Pattern, Platform, Problem, Topic
+from handbook.models import (
+    Algorithm,
+    Contest,
+    Mistake,
+    Pattern,
+    Platform,
+    Problem,
+    Topic,
+)
 
 
 def _context() -> CompilationContext:

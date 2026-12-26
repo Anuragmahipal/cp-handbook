@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar
 
 from pydantic import Field, computed_field, field_validator
@@ -47,6 +47,12 @@ class Problem(KnowledgeItem):
     patterns: list[Relation] = Field(default_factory=list)
     mistakes: list[Relation] = Field(default_factory=list)
 
+    # -- what its revision note says -------------------------------------
+    core_idea: str = ""
+    key_observation: str = ""
+    complexity: str = ""
+    implementation_trick: str = ""
+
     # -- submission history (source of truth) ----------------------------
     submissions: list[Submission] = Field(default_factory=list)
     """Every submission made for this problem, in chronological order.
@@ -54,13 +60,15 @@ class Problem(KnowledgeItem):
     count, and all timing metadata."""
 
     # -- derived fields (kept for backward compat in serialization) --------
-    solved: bool = True
+    solved: bool | None = True
     """Deprecated: use :attr:`is_solved` instead. Kept for serialization
-    compatibility; always overwritten by ``_derive_from_submissions``."""
+    compatibility; overwritten by ``_derive_from_submissions`` if there are
+    any. For a problem somebody wrote down by hand, it's what their note
+    says, and ``None`` if that doesn't say."""
 
     attempts: int = Field(default=1, ge=0)
-    """Deprecated: use :attr:`attempt_count` instead. Kept for serialization
-    compatibility; always overwritten by ``_derive_from_submissions``."""
+    """Deprecated: use :attr:`attempt_count` instead. The same goes for this
+    one, only that it's 0 if nobody says."""
 
     first_attempted_at: datetime | None = None
     """When the first submission for this problem was made.
@@ -119,6 +127,8 @@ class Problem(KnowledgeItem):
         """
         if not self.submissions:
             # No submissions yet -- keep defaults (backward compat)
+            if self.solved is None and self.solved_at is not None:
+                self.solved = True  # whoever says when says that, too
             return
 
         # Sort by creation time to ensure determinism
@@ -156,7 +166,7 @@ class Problem(KnowledgeItem):
         """True if at least one submission was accepted."""
         if self.submissions:
             return any(s.accepted for s in self.submissions)
-        return self.solved
+        return bool(self.solved)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

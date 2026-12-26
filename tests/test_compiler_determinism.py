@@ -54,7 +54,9 @@ def test_idempotency_same_object_compiled_twice():
 
 def test_cross_object_determinism_same_content_different_instances():
     algo_a = _algorithm()
-    algo_b = _algorithm()  # a fresh, separately-constructed but content-identical object
+    algo_b = (
+        _algorithm()
+    )  # a fresh, separately-constructed but content-identical object
     assert algo_a is not algo_b
 
     graph = GraphBuilder([algo_a]).build()
@@ -89,7 +91,13 @@ def test_determinism_with_graph_relations_present():
 def test_determinism_across_every_compiler():
     """One representative, fully-populated item per kind -- each compiled
     twice against a fixed graph must produce identical output."""
-    algo = Algorithm(id=_FIXED_ID, title="A", intuition="x", created_at=_FIXED_CREATED, updated_at=_FIXED_UPDATED)
+    algo = Algorithm(
+        id=_FIXED_ID,
+        title="A",
+        intuition="x",
+        created_at=_FIXED_CREATED,
+        updated_at=_FIXED_UPDATED,
+    )
     pattern = Pattern(
         id="33333333-3333-3333-3333-333333333333",
         title="Pat",

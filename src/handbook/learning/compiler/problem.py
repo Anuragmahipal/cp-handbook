@@ -9,6 +9,12 @@ Overview                platform / contest / index / rating / source /
                         solved / attempts / time spent -- always present,
                         since ``platform``/``contest``/``index`` are required
                         fields (see ``handbook.models.problem.Problem``)
+Approach                ``Problem.notes``
+Core Idea               ``Problem.core_idea``
+Key Observation         ``Problem.key_observation``
+Complexity              ``Problem.complexity``
+Implementation Trick    ``Problem.implementation_trick``
+Notes                   ``KnowledgeItem.extra_notes``
 Contest                 backlink from ``Contest.problems`` (graph) -- only
                         appears once a ``Contest`` note for this problem's
                         contest actually exists; see
@@ -18,27 +24,28 @@ Patterns Used           ``Problem.patterns`` (graph)
 Mistakes                ``Problem.mistakes`` merged with every
                         ``Mistake.related_problems`` backlink (graph), plus
                         a mechanical "N attempts before solving" callout
-                        when ``attempts > 1``
+                        if it took more than one
 Prerequisites           ``KnowledgeItem.prerequisites`` (graph)
+See Also                ``KnowledgeItem.related_items``, both ways (graph)
 ======================  =======================================================
 
-``Problem`` carries no free-form "solution" or "approach" field of its
-own -- what's mechanically derivable from Codeforces metadata already
-lives in ``handbook.sync.revision_note.RevisionNote`` instead (see that
-module's docstring: everything requiring actual understanding of a
-solution is deliberately left for a human to fill in). This compiler
-stays consistent with that boundary: it never fabricates a "Core Idea"
-or "Approach" section from nothing.
+The sections from Approach to Notes hold what a person wrote, in the
+problem's own note or in its revision note, and none of them appears
+until somebody did. Everything requiring actual understanding of a
+solution is deliberately left for a human to fill in (see
+``handbook.sync.revision_note``); this compiler never fabricates a "Core
+Idea" or "Approach" section from nothing.
 """
 
 from __future__ import annotations
 
+from handbook.evolution.stats import review_status
 from handbook.learning.compiler.base import Compiler
 from handbook.learning.compiler.context import CompilationContext
 from handbook.learning.compiler.helpers import (
     base_metadata,
-    bulleted_callout,
     build_page,
+    bulleted_callout,
     learning_history_section,
     linked_list_block,
     merge_pairs,
@@ -48,9 +55,12 @@ from handbook.learning.compiler.helpers import (
     related_pairs,
     related_section,
     section_with_anchor,
+    see_also_section,
+    typed_section,
 )
 from handbook.learning.compiler.result import CompilationResult
 from handbook.learning.enums import CalloutKind
+from handbook.models.enums import ProblemSource
 from handbook.models.problem import Problem
 
 
@@ -68,8 +78,21 @@ class ProblemCompiler(Compiler[Problem]):
             (overview_block,),
             prompt_text=f"What signaled the approach for {item.title}?",
             target_id=overview_block.id,
+            status=review_status(item, context.evolution),
         )
         sections = [overview_section]
+
+        for qualifier, heading, text in (
+            ("approach", "Approach", item.notes),
+            ("core-idea", "Core Idea", item.core_idea),
+            ("key-observation", "Key Observation", item.key_observation),
+            ("complexity", "Complexity", item.complexity),
+            ("implementation-trick", "Implementation Trick", item.implementation_trick),
+            ("notes", "Notes", item.extra_notes),
+        ):
+            section = typed_section(context, item, qualifier, heading, text)
+            if section is not None:
+                sections.append(section)
 
         contest_pairs = related_pairs(
             context, item, field_name="problems", direction="in", other_kind="contest"
@@ -80,8 +103,12 @@ class ProblemCompiler(Compiler[Problem]):
         else:
             warnings.append("no contest recorded in the graph.")
 
-        algorithms = related_pairs(context, item, field_name="algorithms", direction="out")
-        algorithms_section = related_section(item, "algorithms", "Algorithms Used", algorithms)
+        algorithms = related_pairs(
+            context, item, field_name="algorithms", direction="out"
+        )
+        algorithms_section = related_section(
+            item, "algorithms", "Algorithms Used", algorithms
+        )
         if algorithms_section is not None:
             sections.append(algorithms_section)
         else:
@@ -95,25 +122,36 @@ class ProblemCompiler(Compiler[Problem]):
             warnings.append("no patterns recorded in the graph.")
 
         mistake_blocks = []
-        if item.attempts > 1:
-            plural = "attempt" if item.attempts == 1 else "attempts"
+        tries = _tries(item)
+        if tries > 1:
+            history = f"{tries} attempts."
+            if item.solved:
+                history = f"Took {tries} attempts before solving."
+            elif item.solved is False:
+                history = f"{tries} attempts so far, and not solved yet."
             mistake_blocks.append(
                 bulleted_callout(
                     item,
                     "block:attempt-history",
                     kind=CalloutKind.MISTAKE,
                     title="Attempt History",
-                    lines=[f"Took {item.attempts} {plural} before solving."],
+                    lines=[history],
                 )
             )
         mistake_pairs = merge_pairs(
             related_pairs(context, item, field_name="mistakes", direction="out"),
             related_pairs(
-                context, item, field_name="related_problems", direction="in", other_kind="mistake"
+                context,
+                item,
+                field_name="related_problems",
+                direction="in",
+                other_kind="mistake",
             ),
         )
         if mistake_pairs:
-            mistake_blocks.append(linked_list_block(item, "block:mistakes:list", mistake_pairs))
+            mistake_blocks.append(
+                linked_list_block(item, "block:mistakes:list", mistake_pairs)
+            )
         if mistake_blocks:
             sections.append(plain_section(item, "mistakes", "Mistakes", mistake_blocks))
         else:
@@ -124,6 +162,10 @@ class ProblemCompiler(Compiler[Problem]):
             sections.append(prerequisites)
         else:
             warnings.append("no prerequisites recorded in the graph.")
+
+        see_also = see_also_section(context, item)
+        if see_also is not None:
+            sections.append(see_also)
 
         history = learning_history_section(context, item)
         if history is not None:
@@ -143,24 +185,45 @@ class ProblemCompiler(Compiler[Problem]):
         return CompilationResult(item=item, page=page, warnings=warnings)
 
 
+_UNSAID = "?"
+"""The contest and index of a problem somebody wrote down without them."""
+
+
+def _tries(item: Problem) -> int:
+    """How many attempts it took, or has taken so far. ``Problem.attempts``
+    also counts what was submitted after it was solved."""
+    for number, submission in enumerate(item.submissions, start=1):
+        if submission.accepted:
+            return number
+    return item.attempts
+
+
 def _overview_text(item: Problem) -> str:
-    parts = [f"{item.platform.value} · Contest {item.contest} · Problem {item.index}"]
+    parts = [item.platform.value]
+    if item.contest != _UNSAID:
+        parts.append(f"Contest {item.contest}")
+    if item.index != _UNSAID:
+        parts.append(f"Problem {item.index}")
     if item.rating is not None:
         parts.append(f"rated {item.rating}")
-    parts.append(f"source: {item.source.value}")
-    headline = " · ".join(parts) + "."
+    if item.source is not ProblemSource.OTHER:
+        parts.append(f"source: {item.source.value}")
 
+    sentences = [" · ".join(parts) + "."]
+    tries = _tries(item)
     if item.solved:
-        status = f"Solved in {item.attempts} attempt(s)."
-    else:
-        status = f"Not yet solved ({item.attempts} attempt(s) so far)."
+        sentences.append(f"Solved in {tries} attempt(s)." if tries else "Solved.")
+    elif item.solved is False:
+        so_far = f" ({tries} attempt(s) so far)" if tries else ""
+        sentences.append(f"Not yet solved{so_far}.")
     if item.time_spent_minutes is not None:
-        status += f" Time to solve: {item.time_spent_minutes} min."
-    return f"{headline} {status}"
+        sentences.append(f"Time to solve: {item.time_spent_minutes} min.")
+    return " ".join(sentences)
 
 
 def _summary(item: Problem) -> str:
-    parts = [item.platform.value, item.contest, item.index]
+    parts = [item.platform.value]
+    parts += [part for part in (item.contest, item.index) if part != _UNSAID]
     if item.rating is not None:
         parts.append(f"({item.rating})")
     return " ".join(parts)
